@@ -1,0 +1,1 @@
+# Runtime dependencies for AWS Lambda (boto3 is included in the Python 3.12 Lambda runtime).
