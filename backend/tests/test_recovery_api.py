@@ -385,7 +385,7 @@ class TestDisruptionsAndApproval:
                     ),
                 },
                 client=ddb_client,
-                now_fn=lambda: ist(15, 0),
+                now_fn=lambda: ist(14, 55),
             )["body"]
         )
         assert plan["changes"][0]["outcome"] == "UNFULFILLABLE"
@@ -397,7 +397,7 @@ class TestDisruptionsAndApproval:
                 "headers": _headers(),
             },
             client=ddb_client,
-            now_fn=lambda: ist(15, 1),
+            now_fn=lambda: ist(14, 56),
         )
         assert approve["statusCode"] == 200
 
@@ -485,6 +485,236 @@ class TestDisruptionsAndApproval:
         )
         assert res["statusCode"] == 400
         assert json.loads(res["body"])["error"] == "TRANSACTION_TOO_LARGE"
+
+    def test_approve_returns_stale_when_moved_step_new_start_earlier_than_now(
+        self, ddb_client: Any
+    ) -> None:
+        # ORD-1 due 17:00 -> prep 13:30-14:00, bake 14:00-14:45, decorate 15:45-16:30, ride 16:30-17:00.
+        ord_1 = _book_order(ddb_client, due=ist(17, 0), now=ist(6, 0), idem_key="o-new-past")
+        # Outage 14:00-16:00 proposed at 11:00 -> KEPT_PROMISE moves prep to 12:45-13:15 and bake to 13:15-14:00.
+        plan = json.loads(
+            recovery_handler(
+                {
+                    "routeKey": "POST /disruptions",
+                    "headers": _headers(),
+                    "body": json.dumps(
+                        {"resource": "OVEN", "start": ist(14, 0).isoformat(), "end": ist(16, 0).isoformat()}
+                    ),
+                },
+                client=ddb_client,
+                now_fn=lambda: ist(11, 0),
+            )["body"]
+        )
+        assert plan["changes"][0]["outcome"] == "KEPT_PROMISE"
+
+        before_sched = schedule_handler(
+            {"headers": _headers(), "queryStringParameters": {"date": "2026-12-24"}},
+            client=ddb_client,
+        )["body"]
+
+        # Approve at 12:50 -> moved new prep.start (12:45) is earlier than now (12:50) -> STALE (409).
+        approve = recovery_handler(
+            {
+                "routeKey": "POST /disruptions/{id}/approve",
+                "pathParameters": {"id": plan["plan_id"]},
+                "headers": _headers(),
+            },
+            client=ddb_client,
+            now_fn=lambda: ist(12, 50),
+        )
+        assert approve["statusCode"] == 409
+
+        after_sched = schedule_handler(
+            {"headers": _headers(), "queryStringParameters": {"date": "2026-12-24"}},
+            client=ddb_client,
+        )["body"]
+        assert after_sched == before_sched
+        order_item = ddb_client.get_item(
+            TableName=TABLE_NAME, Key={"PK": {"S": f"ORDER#{ord_1['order_id']}"}, "SK": {"S": "META"}}
+        )["Item"]
+        assert order_item["version"]["N"] == "1"
+
+    def test_approve_returns_stale_when_moved_step_old_start_passed_after_created_at(
+        self, ddb_client: Any
+    ) -> None:
+        # ORD-1 due 17:00 -> prep 13:30-14:00, bake 14:00-14:45.
+        ord_1 = _book_order(ddb_client, due=ist(17, 0), now=ist(6, 0), idem_key="o-old-passed")
+        # Proposed at 13:45 (prep in progress -> fixed; bake 14:00-14:45 moves to 16:00-16:45).
+        plan = json.loads(
+            recovery_handler(
+                {
+                    "routeKey": "POST /disruptions",
+                    "headers": _headers(),
+                    "body": json.dumps(
+                        {"resource": "OVEN", "start": ist(14, 0).isoformat(), "end": ist(16, 0).isoformat()}
+                    ),
+                },
+                client=ddb_client,
+                now_fn=lambda: ist(13, 45),
+            )["body"]
+        )
+
+        # Approved at 14:05 -> old bake.start (14:00) passed after created_at (13:45) -> STALE (409).
+        approve = recovery_handler(
+            {
+                "routeKey": "POST /disruptions/{id}/approve",
+                "pathParameters": {"id": plan["plan_id"]},
+                "headers": _headers(),
+            },
+            client=ddb_client,
+            now_fn=lambda: ist(14, 5),
+        )
+        assert approve["statusCode"] == 409
+
+        order_item = ddb_client.get_item(
+            TableName=TABLE_NAME, Key={"PK": {"S": f"ORDER#{ord_1['order_id']}"}, "SK": {"S": "META"}}
+        )["Item"]
+        assert order_item["version"]["N"] == "1"
+        stored_plan = ddb_client.get_item(
+            TableName=TABLE_NAME, Key={"PK": {"S": f"PLAN#{plan['plan_id']}"}, "SK": {"S": "META"}}
+        )["Item"]
+        assert stored_plan["status"]["S"] == "Proposed"
+
+    def test_approve_allows_unchanged_steps_and_bake_in_progress_redo(self, ddb_client: Any) -> None:
+        # Part A: unchanged non-fixed step whose start is < now must NOT trigger STALE.
+        # ORD-R due 17:00 -> prep 13:30-14:00, bake 14:00-14:45, decorate 15:45-16:30, ride 16:30-17:00.
+        # ORD-BLK due 17:45 -> decorate 16:30-17:15, ride 17:15-17:45 (forces ORD-R decorate to stay at 15:45-16:30).
+        ord_r = _book_order(ddb_client, due=ist(17, 0), now=ist(6, 0), idem_key="o-unchanged")
+        _book_order(ddb_client, due=ist(17, 45), now=ist(6, 0), idem_key="o-blk")
+        # Rider outage 16:30-17:00 proposed at 15:40: decorate (15:45-16:30) is non-fixed & UNCHANGED;
+        # only ride moves (16:30-17:00 -> 17:30-18:00).
+        plan_r = json.loads(
+            recovery_handler(
+                {
+                    "routeKey": "POST /disruptions",
+                    "headers": _headers(),
+                    "body": json.dumps(
+                        {"resource": "RIDER", "start": ist(16, 30).isoformat(), "end": ist(17, 0).isoformat()}
+                    ),
+                },
+                client=ddb_client,
+                now_fn=lambda: ist(15, 40),
+            )["body"]
+        )
+        assert plan_r["changes"][0]["old_schedule"]["decorate"] == plan_r["changes"][0]["new_schedule"]["decorate"]
+        assert plan_r["changes"][0]["order_id"] == ord_r["order_id"]
+        # Approved at 15:50 -> unchanged decorate (15:45) is < now (15:50) and passed after created_at (15:40),
+        # but because decorate did not move, approval succeeds.
+        ok_r = recovery_handler(
+            {
+                "routeKey": "POST /disruptions/{id}/approve",
+                "pathParameters": {"id": plan_r["plan_id"]},
+                "headers": _headers(),
+            },
+            client=ddb_client,
+            now_fn=lambda: ist(15, 50),
+        )
+        assert ok_r["statusCode"] == 200
+
+        # Part B: bake in progress hit by oven outage (redoes prep 13:30 and bake 14:00 which were < created_at 14:15).
+        _book_order(ddb_client, due=ist(17, 0, day=25), now=ist(6, 0, day=25), idem_key="o-bake-redo")
+        plan_b = json.loads(
+            recovery_handler(
+                {
+                    "routeKey": "POST /disruptions",
+                    "headers": _headers(),
+                    "body": json.dumps(
+                        {
+                            "resource": "OVEN",
+                            "start": ist(14, 0, day=25).isoformat(),
+                            "end": ist(16, 0, day=25).isoformat(),
+                        }
+                    ),
+                },
+                client=ddb_client,
+                now_fn=lambda: ist(14, 15, day=25),
+            )["body"]
+        )
+        ok_b = recovery_handler(
+            {
+                "routeKey": "POST /disruptions/{id}/approve",
+                "pathParameters": {"id": plan_b["plan_id"]},
+                "headers": _headers(),
+            },
+            client=ddb_client,
+            now_fn=lambda: ist(14, 20, day=25),
+        )
+        assert ok_b["statusCode"] == 200
+
+    def test_approve_returns_stale_for_unfulfillable_when_old_start_passed_after_created_at(
+        self, ddb_client: Any
+    ) -> None:
+        # ORD-U due 18:00 -> prep 14:30-15:00, bake 15:00-15:45.
+        ord_u = _book_order(ddb_client, due=ist(18, 0), now=ist(10, 0), idem_key="o-unfulf-stale")
+        # Proposed at 14:50 (prep in progress -> fixed; bake 15:00-15:45 is unstarted & UNFULFILLABLE).
+        plan = json.loads(
+            recovery_handler(
+                {
+                    "routeKey": "POST /disruptions",
+                    "headers": _headers(),
+                    "body": json.dumps(
+                        {"resource": "OVEN", "start": ist(15, 0).isoformat(), "end": ist(21, 0).isoformat()}
+                    ),
+                },
+                client=ddb_client,
+                now_fn=lambda: ist(14, 50),
+            )["body"]
+        )
+        assert plan["changes"][0]["outcome"] == "UNFULFILLABLE"
+
+        # Approved at 15:05 -> old bake.start (15:00) passed after created_at (14:50) -> STALE (409).
+        approve = recovery_handler(
+            {
+                "routeKey": "POST /disruptions/{id}/approve",
+                "pathParameters": {"id": plan["plan_id"]},
+                "headers": _headers(),
+            },
+            client=ddb_client,
+            now_fn=lambda: ist(15, 5),
+        )
+        assert approve["statusCode"] == 409
+        order_item = ddb_client.get_item(
+            TableName=TABLE_NAME, Key={"PK": {"S": f"ORDER#{ord_u['order_id']}"}, "SK": {"S": "META"}}
+        )["Item"]
+        assert order_item["status"]["S"] == "Confirmed"
+        assert order_item["version"]["N"] == "1"
+
+    def test_create_disruption_plan_flags_can_apply_false_over_100_items(self, ddb_client: Any) -> None:
+        # 5 orders on Dec 24 + full-day oven outage (06:00-21:00 = 60 slots) -> >100 transaction items.
+        for idx, due_hour in enumerate((10, 12, 14, 16, 18)):
+            _book_order(ddb_client, due=ist(due_hour, 0), now=ist(6, 0), idem_key=f"bulk-{idx}")
+
+        res = recovery_handler(
+            {
+                "routeKey": "POST /disruptions",
+                "headers": _headers(),
+                "body": json.dumps(
+                    {"resource": "OVEN", "start": ist(6, 0).isoformat(), "end": ist(21, 0).isoformat()}
+                ),
+            },
+            client=ddb_client,
+            now_fn=lambda: ist(6, 0),
+        )
+        assert res["statusCode"] == 201
+        plan = json.loads(res["body"])
+        assert plan["can_apply"] is False
+        assert "100" in plan["can_apply_reason"]
+
+        # Normal small disruption has can_apply=True.
+        small_res = recovery_handler(
+            {
+                "routeKey": "POST /disruptions",
+                "headers": _headers(),
+                "body": json.dumps(
+                    {"resource": "OVEN", "start": ist(14, 0, day=25).isoformat(), "end": ist(15, 0, day=25).isoformat()}
+                ),
+            },
+            client=ddb_client,
+            now_fn=lambda: ist(10, 0, day=25),
+        )
+        assert small_res["statusCode"] == 201
+        small_plan = json.loads(small_res["body"])
+        assert small_plan["can_apply"] is True
 
 
 def test_template_has_cors_get_routes_and_least_privilege_iam() -> None:

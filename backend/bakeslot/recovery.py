@@ -66,6 +66,8 @@ class StoredRecoveryPlan:
     unaffected_order_ids: list[str]
     created_at: str
     approved_at: str | None = None
+    can_apply: bool = True
+    can_apply_reason: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -79,7 +81,10 @@ class StoredRecoveryPlan:
             ],
             "unaffected_order_ids": self.unaffected_order_ids,
             "created_at": self.created_at,
+            "can_apply": self.can_apply,
         }
+        if self.can_apply_reason is not None:
+            payload["can_apply_reason"] = self.can_apply_reason
         if self.approved_at is not None:
             payload["approved_at"] = self.approved_at
         return payload
@@ -275,19 +280,44 @@ def create_disruption_plan(
     created_at = now_ist.isoformat()
     unaffected_ids = list(recovery.unaffected_order_ids)
 
+    draft_plan = StoredRecoveryPlan(
+        plan_id=assigned_plan_id,
+        status=PlanStatus.PROPOSED.value,
+        outage=outage_dict,
+        blocked_slots=serialized_blocked,
+        changes=serialized_changes,
+        unaffected_order_ids=unaffected_ids,
+        created_at=created_at,
+    )
+    transact_items = _build_approval_transact_items(table_name, draft_plan, created_at)
+    can_apply = len(transact_items) <= MAX_TRANSACT_ITEMS
+    can_apply_reason = (
+        None
+        if can_apply
+        else (
+            f"Plan requires {len(transact_items)} transaction items, "
+            f"exceeding DynamoDB's {MAX_TRANSACT_ITEMS}-item limit"
+        )
+    )
+
+    plan_item: dict[str, Any] = {
+        "PK": {"S": f"PLAN#{assigned_plan_id}"},
+        "SK": {"S": "META"},
+        "plan_id": {"S": assigned_plan_id},
+        "status": {"S": PlanStatus.PROPOSED.value},
+        "outage": {"S": json.dumps(outage_dict)},
+        "blocked_slots": {"S": json.dumps(serialized_blocked)},
+        "changes": {"S": json.dumps(serialized_changes)},
+        "unaffected_order_ids": {"S": json.dumps(unaffected_ids)},
+        "created_at": {"S": created_at},
+        "can_apply": {"BOOL": can_apply},
+    }
+    if can_apply_reason is not None:
+        plan_item["can_apply_reason"] = {"S": can_apply_reason}
+
     client.put_item(
         TableName=table_name,
-        Item={
-            "PK": {"S": f"PLAN#{assigned_plan_id}"},
-            "SK": {"S": "META"},
-            "plan_id": {"S": assigned_plan_id},
-            "status": {"S": PlanStatus.PROPOSED.value},
-            "outage": {"S": json.dumps(outage_dict)},
-            "blocked_slots": {"S": json.dumps(serialized_blocked)},
-            "changes": {"S": json.dumps(serialized_changes)},
-            "unaffected_order_ids": {"S": json.dumps(unaffected_ids)},
-            "created_at": {"S": created_at},
-        },
+        Item=plan_item,
         ConditionExpression="attribute_not_exists(PK)",
     )
 
@@ -299,6 +329,8 @@ def create_disruption_plan(
         changes=serialized_changes,
         unaffected_order_ids=unaffected_ids,
         created_at=created_at,
+        can_apply=can_apply,
+        can_apply_reason=can_apply_reason,
     )
 
 
@@ -312,6 +344,8 @@ def _plan_from_item(item: dict[str, Any]) -> StoredRecoveryPlan:
         unaffected_order_ids=json.loads(item["unaffected_order_ids"]["S"]),
         created_at=item["created_at"]["S"],
         approved_at=item["approved_at"]["S"] if "approved_at" in item else None,
+        can_apply=item["can_apply"]["BOOL"] if "can_apply" in item else True,
+        can_apply_reason=item["can_apply_reason"]["S"] if "can_apply_reason" in item else None,
     )
 
 
@@ -480,6 +514,42 @@ def _build_approval_transact_items(
     return transact_items
 
 
+def _is_time_stale(plan: StoredRecoveryPlan, now_ist: datetime) -> str | None:
+    """Return a staleness reason if any moved or unfulfillable non-fixed step has elapsed."""
+    created_at_ist = to_ist(datetime.fromisoformat(plan.created_at))
+    for change in plan.changes:
+        fixed_steps = set(change.get("fixed_steps", ()))
+        old_sched = change["old_schedule"]
+        new_sched = change.get("new_schedule")
+        for step_name, old_block in old_sched.items():
+            if step_name in fixed_steps:
+                continue
+            old_start = to_ist(datetime.fromisoformat(old_block["start"]))
+            if new_sched is not None:
+                new_block = new_sched[step_name]
+                new_start = to_ist(datetime.fromisoformat(new_block["start"]))
+                if (
+                    new_block["resource"] == old_block["resource"]
+                    and new_start == old_start
+                    and to_ist(datetime.fromisoformat(new_block["end"]))
+                    == to_ist(datetime.fromisoformat(old_block["end"]))
+                ):
+                    # Unchanged steps do not trigger staleness.
+                    continue
+                if new_start < now_ist:
+                    return (
+                        f"Moved step {change['order_id']}.{step_name} start "
+                        f"{new_start.isoformat()} is earlier than now"
+                    )
+
+            if created_at_ist <= old_start < now_ist:
+                return (
+                    f"Step {change['order_id']}.{step_name} start "
+                    f"{old_start.isoformat()} passed after proposal"
+                )
+    return None
+
+
 def approve_disruption_plan(
     client: Any,
     table_name: str,
@@ -507,7 +577,16 @@ def approve_disruption_plan(
             message="Recovery plan is no longer in Proposed status",
         )
 
-    approved_at = to_ist(now).isoformat()
+    now_ist = to_ist(now)
+    stale_reason = _is_time_stale(plan, now_ist)
+    if stale_reason is not None:
+        return ApproveResult(
+            outcome=ApproveOutcome.STALE,
+            plan=plan,
+            message=stale_reason,
+        )
+
+    approved_at = now_ist.isoformat()
     transact_items = _build_approval_transact_items(table_name, plan, approved_at)
     if len(transact_items) > MAX_TRANSACT_ITEMS:
         return ApproveResult(
@@ -532,6 +611,8 @@ def approve_disruption_plan(
                 unaffected_order_ids=plan.unaffected_order_ids,
                 created_at=plan.created_at,
                 approved_at=approved_at,
+                can_apply=plan.can_apply,
+                can_apply_reason=plan.can_apply_reason,
             )
             return ApproveResult(
                 outcome=ApproveOutcome.APPROVED,
