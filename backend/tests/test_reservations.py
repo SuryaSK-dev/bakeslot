@@ -268,6 +268,93 @@ class TestReservations:
         assert res.outcome == ReservationOutcome.RESERVED
         assert attempts == 3
         assert len(sleeps) == 2
+
+    def test_replan_retries_same_due_when_slot_condition_fails_but_same_due_still_feasible(
+        self, ddb_client: Any
+    ) -> None:
+        # Race: while ord-b plans due=18:00 (decorate 16:45-17:30, bake 15:00-15:45),
+        # ord-a grabs due=17:30 (rider 17:00-17:30, decorate 16:15-17:00, bake 14:30-15:15),
+        # overlapping ord-b's decorate (16:45-17:00) and bake (15:00-15:15).
+        # Rechecking due=18:00 is STILL feasible (decorate 15:30-16:15, bake 13:45-14:30, prep 13:15-13:45),
+        # so reserve_order should retry and reserve 18:00 rather than returning 409.
+        real_transact = ddb_client.transact_write_items
+        race_triggered = False
+
+        def racing_transact(*, TransactItems: list[dict[str, Any]], **kwargs: Any) -> Any:
+            nonlocal race_triggered
+            if not race_triggered:
+                race_triggered = True
+                with patch.object(ddb_client, "transact_write_items", side_effect=real_transact):
+                    winner = reserve_order(
+                        client=ddb_client,
+                        table_name=TABLE_NAME,
+                        idempotency_key="ord-a-key",
+                        due=ist(17, 30),
+                        now=ist(10, 0),
+                        order_id="ord-a",
+                    )
+                    assert winner.outcome == ReservationOutcome.RESERVED
+            return real_transact(TransactItems=TransactItems, **kwargs)
+
+        with patch.object(ddb_client, "transact_write_items", side_effect=racing_transact):
+            res = reserve_order(
+                client=ddb_client,
+                table_name=TABLE_NAME,
+                idempotency_key="ord-b-key",
+                due=ist(18, 0),
+                now=ist(10, 0),
+                order_id="ord-b",
+            )
+
+        assert res.outcome == ReservationOutcome.RESERVED
+        assert res.order is not None
+        assert res.order.order_id == "ord-b"
+        assert res.order.due == ist(18, 0)
+
+    def test_same_idempotency_key_different_params_returns_mismatch(self, ddb_client: Any) -> None:
+        first = reserve_order(
+            client=ddb_client,
+            table_name=TABLE_NAME,
+            idempotency_key="strict-key",
+            due=ist(18, 0),
+            now=ist(10, 0),
+            product="cake",
+            customisation="Happy Birthday",
+            order_id="ord-strict-1",
+        )
+        assert first.outcome == ReservationOutcome.RESERVED
+
+        diff_due = reserve_order(
+            client=ddb_client,
+            table_name=TABLE_NAME,
+            idempotency_key="strict-key",
+            due=ist(19, 0),
+            now=ist(10, 0),
+            product="cake",
+            customisation="Happy Birthday",
+        )
+        diff_product = reserve_order(
+            client=ddb_client,
+            table_name=TABLE_NAME,
+            idempotency_key="strict-key",
+            due=ist(18, 0),
+            now=ist(10, 0),
+            product="chocolate cake",
+            customisation="Happy Birthday",
+        )
+        diff_custom = reserve_order(
+            client=ddb_client,
+            table_name=TABLE_NAME,
+            idempotency_key="strict-key",
+            due=ist(18, 0),
+            now=ist(10, 0),
+            product="cake",
+            customisation="Congrats",
+        )
+
+        assert diff_due.outcome.value == "IDEMPOTENCY_MISMATCH"
+        assert diff_product.outcome.value == "IDEMPOTENCY_MISMATCH"
+        assert diff_custom.outcome.value == "IDEMPOTENCY_MISMATCH"
         assert 0.1 <= sleeps[0] <= 0.2
         assert 0.2 <= sleeps[1] <= 0.3
 
@@ -292,6 +379,93 @@ class TestReservations:
                 )
 
         assert len(sleeps) == 2
+
+    def test_replan_retries_same_due_when_slot_condition_fails_but_same_due_still_feasible(
+        self, ddb_client: Any
+    ) -> None:
+        # Race: while ord-b plans due=18:00 (decorate 16:45-17:30, bake 15:00-15:45),
+        # ord-a grabs due=17:30 (rider 17:00-17:30, decorate 16:15-17:00, bake 14:30-15:15),
+        # overlapping ord-b's decorate (16:45-17:00) and bake (15:00-15:15).
+        # Rechecking due=18:00 is STILL feasible (decorate 15:30-16:15, bake 13:45-14:30, prep 13:15-13:45),
+        # so reserve_order should retry and reserve 18:00 rather than returning 409.
+        real_transact = ddb_client.transact_write_items
+        race_triggered = False
+
+        def racing_transact(*, TransactItems: list[dict[str, Any]], **kwargs: Any) -> Any:
+            nonlocal race_triggered
+            if not race_triggered:
+                race_triggered = True
+                with patch.object(ddb_client, "transact_write_items", side_effect=real_transact):
+                    winner = reserve_order(
+                        client=ddb_client,
+                        table_name=TABLE_NAME,
+                        idempotency_key="ord-a-key",
+                        due=ist(17, 30),
+                        now=ist(10, 0),
+                        order_id="ord-a",
+                    )
+                    assert winner.outcome == ReservationOutcome.RESERVED
+            return real_transact(TransactItems=TransactItems, **kwargs)
+
+        with patch.object(ddb_client, "transact_write_items", side_effect=racing_transact):
+            res = reserve_order(
+                client=ddb_client,
+                table_name=TABLE_NAME,
+                idempotency_key="ord-b-key",
+                due=ist(18, 0),
+                now=ist(10, 0),
+                order_id="ord-b",
+            )
+
+        assert res.outcome == ReservationOutcome.RESERVED
+        assert res.order is not None
+        assert res.order.order_id == "ord-b"
+        assert res.order.due == ist(18, 0)
+
+    def test_same_idempotency_key_different_params_returns_mismatch(self, ddb_client: Any) -> None:
+        first = reserve_order(
+            client=ddb_client,
+            table_name=TABLE_NAME,
+            idempotency_key="strict-key",
+            due=ist(18, 0),
+            now=ist(10, 0),
+            product="cake",
+            customisation="Happy Birthday",
+            order_id="ord-strict-1",
+        )
+        assert first.outcome == ReservationOutcome.RESERVED
+
+        diff_due = reserve_order(
+            client=ddb_client,
+            table_name=TABLE_NAME,
+            idempotency_key="strict-key",
+            due=ist(19, 0),
+            now=ist(10, 0),
+            product="cake",
+            customisation="Happy Birthday",
+        )
+        diff_product = reserve_order(
+            client=ddb_client,
+            table_name=TABLE_NAME,
+            idempotency_key="strict-key",
+            due=ist(18, 0),
+            now=ist(10, 0),
+            product="chocolate cake",
+            customisation="Happy Birthday",
+        )
+        diff_custom = reserve_order(
+            client=ddb_client,
+            table_name=TABLE_NAME,
+            idempotency_key="strict-key",
+            due=ist(18, 0),
+            now=ist(10, 0),
+            product="cake",
+            customisation="Congrats",
+        )
+
+        assert diff_due.outcome.value == "IDEMPOTENCY_MISMATCH"
+        assert diff_product.outcome.value == "IDEMPOTENCY_MISMATCH"
+        assert diff_custom.outcome.value == "IDEMPOTENCY_MISMATCH"
 
 
 class TestOrdersLambdaHandler:
@@ -334,22 +508,22 @@ class TestOrdersLambdaHandler:
         payload = {
             "product": "chocolate cake",
             "due": ist(18, 0).isoformat(),
-            "now": ist(10, 0).isoformat(),
         }
+        clock = lambda: ist(10, 0)
 
-        created = lambda_handler(self._event(payload, idem_key="idem-1"), client=ddb_client)
+        created = lambda_handler(self._event(payload, idem_key="idem-1"), client=ddb_client, now_fn=clock)
         assert created["statusCode"] == 201
         created_body = json.loads(created["body"])
         assert created_body["status"] == "Confirmed"
         assert created_body["idempotent_replay"] is False
 
-        replay = lambda_handler(self._event(payload, idem_key="idem-1"), client=ddb_client)
+        replay = lambda_handler(self._event(payload, idem_key="idem-1"), client=ddb_client, now_fn=clock)
         assert replay["statusCode"] == 201
         replay_body = json.loads(replay["body"])
         assert replay_body["order_id"] == created_body["order_id"]
         assert replay_body["idempotent_replay"] is True
 
-        conflict = lambda_handler(self._event(payload, idem_key="idem-2"), client=ddb_client)
+        conflict = lambda_handler(self._event(payload, idem_key="idem-2"), client=ddb_client, now_fn=clock)
         assert conflict["statusCode"] == 409
         conflict_body = json.loads(conflict["body"])
         assert conflict_body["reason"] == "RIDER_BUSY"
@@ -361,10 +535,97 @@ class TestOrdersLambdaHandler:
 
         res = lambda_handler(
             self._event(
-                {"product": "cake", "due": ist(9, 0).isoformat(), "now": ist(10, 0).isoformat()},
+                {"product": "cake", "due": ist(9, 0).isoformat()},
                 idem_key="past-key",
+            ),
+            client=ddb_client,
+            now_fn=lambda: ist(10, 0),
+        )
+        assert res["statusCode"] == 400
+        assert json.loads(res["body"])["error"] == "PAST_DUE"
+
+    def test_post_orders_ignores_client_now_and_uses_server_clock(
+        self, ddb_client: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("TABLE_NAME", TABLE_NAME)
+        monkeypatch.setenv("DEMO_PASSCODE", "secret-123")
+
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls, tz: Any = None) -> datetime:
+                return ist(12, 0) if tz is not None else ist(12, 0).replace(tzinfo=None)
+
+        monkeypatch.setattr("bakeslot.orders_handler.datetime", FixedDateTime)
+        # Client tries to spoof "now" as 06:00 for a due=11:00 order when server time is 12:00.
+        res = lambda_handler(
+            self._event(
+                {
+                    "product": "cake",
+                    "due": ist(11, 0).isoformat(),
+                    "now": ist(6, 0).isoformat(),
+                },
+                idem_key="spoof-now-key",
             ),
             client=ddb_client,
         )
         assert res["statusCode"] == 400
         assert json.loads(res["body"])["error"] == "PAST_DUE"
+
+    def test_post_orders_returns_503_when_transaction_retries_exhausted(
+        self, ddb_client: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("TABLE_NAME", TABLE_NAME)
+        monkeypatch.setenv("DEMO_PASSCODE", "secret-123")
+
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls, tz: Any = None) -> datetime:
+                return ist(10, 0) if tz is not None else ist(10, 0).replace(tzinfo=None)
+
+        monkeypatch.setattr("bakeslot.orders_handler.datetime", FixedDateTime)
+        monkeypatch.setattr("bakeslot.reservations.time.sleep", lambda _s: None)
+
+        conflict_err = ClientError(
+            {"Error": {"Code": "TransactionConflictException", "Message": "Busy"}},
+            "TransactWriteItems",
+        )
+        with patch.object(ddb_client, "transact_write_items", side_effect=conflict_err):
+            res = lambda_handler(
+                self._event({"product": "cake", "due": ist(18, 0).isoformat()}, idem_key="busy-503"),
+                client=ddb_client,
+            )
+
+        assert res["statusCode"] == 503
+        body = json.loads(res["body"])
+        assert "try again" in body["message"].lower()
+
+    def test_post_orders_same_idempotency_key_with_different_fields_returns_422(
+        self, ddb_client: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("TABLE_NAME", TABLE_NAME)
+        monkeypatch.setenv("DEMO_PASSCODE", "secret-123")
+
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls, tz: Any = None) -> datetime:
+                return ist(10, 0) if tz is not None else ist(10, 0).replace(tzinfo=None)
+
+        monkeypatch.setattr("bakeslot.orders_handler.datetime", FixedDateTime)
+
+        first = lambda_handler(
+            self._event(
+                {"product": "cake", "due": ist(18, 0).isoformat(), "customisation": "A"},
+                idem_key="reuse-422",
+            ),
+            client=ddb_client,
+        )
+        assert first["statusCode"] == 201
+
+        mismatch = lambda_handler(
+            self._event(
+                {"product": "chocolate cake", "due": ist(18, 0).isoformat(), "customisation": "A"},
+                idem_key="reuse-422",
+            ),
+            client=ddb_client,
+        )
+        assert mismatch["statusCode"] == 422

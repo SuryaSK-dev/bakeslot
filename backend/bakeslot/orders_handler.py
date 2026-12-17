@@ -6,12 +6,18 @@ import hmac
 import json
 import os
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
 
 import boto3
+from botocore.exceptions import ClientError
 
 from bakeslot.models import IST
-from bakeslot.reservations import ReservationOutcome, reserve_order, serialize_plan
+from bakeslot.reservations import (
+    ReservationOutcome,
+    is_transaction_conflict,
+    reserve_order,
+    serialize_plan,
+)
 
 MAX_BODY_BYTES = 4096
 MAX_IDEM_KEY_LEN = 128
@@ -28,6 +34,10 @@ def _get_dynamodb_client() -> Any:
     return _dynamodb_client
 
 
+def _default_now() -> datetime:
+    return datetime.now(IST)
+
+
 def _json_response(status_code: int, payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "statusCode": status_code,
@@ -41,7 +51,13 @@ def _lower_headers(event: dict[str, Any]) -> dict[str, str]:
     return {str(k).lower(): str(v) for k, v in raw.items() if v is not None}
 
 
-def lambda_handler(event: dict[str, Any], context: Any = None, *, client: Any | None = None) -> dict[str, Any]:
+def lambda_handler(
+    event: dict[str, Any],
+    context: Any = None,
+    *,
+    client: Any | None = None,
+    now_fn: Callable[[], datetime] | None = None,
+) -> dict[str, Any]:
     """Handle POST /orders from API Gateway HTTP API."""
     del context
     expected_passcode = os.environ.get("DEMO_PASSCODE", "")
@@ -53,7 +69,9 @@ def lambda_handler(event: dict[str, Any], context: Any = None, *, client: Any | 
 
     idempotency_key = headers.get("idempotency-key", "").strip()
     if not idempotency_key or len(idempotency_key) > MAX_IDEM_KEY_LEN:
-        return _json_response(400, {"error": "INVALID_IDEMPOTENCY_KEY", "message": "Valid Idempotency-Key header required"})
+        return _json_response(
+            400, {"error": "INVALID_IDEMPOTENCY_KEY", "message": "Valid Idempotency-Key header required"}
+        )
 
     raw_body = event.get("body") or ""
     if len(raw_body.encode("utf-8")) > MAX_BODY_BYTES:
@@ -86,26 +104,40 @@ def lambda_handler(event: dict[str, Any], context: Any = None, *, client: Any | 
     except ValueError:
         return _json_response(400, {"error": "INVALID_DUE", "message": "Field 'due' must be ISO-8601 datetime"})
 
-    now_raw = body.get("now")
-    if now_raw is not None:
-        try:
-            now = datetime.fromisoformat(str(now_raw))
-        except ValueError:
-            return _json_response(400, {"error": "INVALID_NOW", "message": "Field 'now' must be ISO-8601 datetime"})
-    else:
-        now = datetime.now(IST)
+    # Always use server time so clients cannot spoof "now" to bypass PAST_DUE.
+    now = (now_fn or _default_now)()
 
     table_name = os.environ["TABLE_NAME"]
     ddb = client or _get_dynamodb_client()
-    result = reserve_order(
-        client=ddb,
-        table_name=table_name,
-        idempotency_key=idempotency_key,
-        due=due,
-        now=now,
-        product=product,
-        customisation=customisation,
-    )
+    try:
+        result = reserve_order(
+            client=ddb,
+            table_name=table_name,
+            idempotency_key=idempotency_key,
+            due=due,
+            now=now,
+            product=product,
+            customisation=customisation,
+        )
+    except ClientError as err:
+        if is_transaction_conflict(err):
+            return _json_response(
+                503,
+                {
+                    "error": "SERVICE_UNAVAILABLE",
+                    "message": "Booking conflict while reserving slots; please try again.",
+                },
+            )
+        raise
+
+    if result.outcome == ReservationOutcome.IDEMPOTENCY_MISMATCH:
+        return _json_response(
+            422,
+            {
+                "error": "IDEMPOTENCY_MISMATCH",
+                "message": "Idempotency-Key already used with different due, product, or customisation",
+            },
+        )
 
     if result.outcome == ReservationOutcome.RESERVED and result.order is not None:
         payload = result.order.to_dict()

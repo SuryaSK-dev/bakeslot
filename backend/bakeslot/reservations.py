@@ -29,6 +29,7 @@ from bakeslot.models import (
 from bakeslot.scheduler import next_slot, schedule
 
 DEFAULT_MAX_RETRIES = 4
+DEFAULT_MAX_REPLAN_ATTEMPTS = 3
 DEFAULT_BASE_BACKOFF_SECONDS = 0.05
 TRANSIENT_CONFLICT_CODES = frozenset(
     {
@@ -45,6 +46,7 @@ class ReservationOutcome(str, Enum):
     RESERVED = "RESERVED"
     CONFLICT = "CONFLICT"
     REJECTED = "REJECTED"
+    IDEMPOTENCY_MISMATCH = "IDEMPOTENCY_MISMATCH"
 
 
 @dataclass(frozen=True)
@@ -139,16 +141,50 @@ def _get_order_by_id(client: Any, table_name: str, order_id: str) -> StoredOrder
     return _stored_order_from_item(item) if item else None
 
 
-def _get_order_by_idempotency_key(client: Any, table_name: str, idempotency_key: str) -> StoredOrder | None:
+def _get_idempotency_item(client: Any, table_name: str, idempotency_key: str) -> dict[str, Any] | None:
     resp = client.get_item(
         TableName=table_name,
         Key={"PK": {"S": f"IDEM#{idempotency_key}"}, "SK": {"S": "META"}},
         ConsistentRead=True,
     )
-    item = resp.get("Item")
-    if not item:
+    return resp.get("Item")
+
+
+def _resolve_idempotent_request(
+    client: Any,
+    table_name: str,
+    idempotency_key: str,
+    due_ist: datetime,
+    product: str,
+    customisation: str | None,
+) -> ReservationResult | None:
+    idem_item = _get_idempotency_item(client, table_name, idempotency_key)
+    if idem_item is None:
         return None
-    return _get_order_by_id(client, table_name, item["order_id"]["S"])
+
+    existing_order = _get_order_by_id(client, table_name, idem_item["order_id"]["S"])
+    if existing_order is None:
+        return None
+
+    stored_product = idem_item.get("product", {}).get("S", existing_order.product)
+    stored_customisation = (
+        idem_item["customisation"]["S"]
+        if "customisation" in idem_item
+        else existing_order.customisation
+    )
+    if "requested_due" in idem_item:
+        same_due = to_ist(datetime.fromisoformat(idem_item["requested_due"]["S"])) == due_ist
+    else:
+        same_due = existing_order.due == round_down_15(due_ist)
+
+    if not same_due or stored_product != product or stored_customisation != customisation:
+        return ReservationResult(outcome=ReservationOutcome.IDEMPOTENCY_MISMATCH)
+
+    return ReservationResult(
+        outcome=ReservationOutcome.RESERVED,
+        order=existing_order,
+        idempotent_replay=True,
+    )
 
 
 def load_calendar_for_days(client: Any, table_name: str, days: list[date]) -> SlotCalendar:
@@ -187,6 +223,7 @@ def _build_transact_items(
     idempotency_key: str,
     product: str,
     customisation: str | None,
+    requested_due: datetime,
     plan: SchedulePlan,
     now_ist: datetime,
 ) -> list[dict[str, Any]]:
@@ -211,8 +248,12 @@ def _build_transact_items(
         "PK": {"S": f"IDEM#{idempotency_key}"},
         "SK": {"S": "META"},
         "order_id": {"S": order_id},
+        "product": {"S": product},
+        "requested_due": {"S": requested_due.isoformat()},
         "created_at": {"S": now_ist.isoformat()},
     }
+    if customisation is not None:
+        idem_item["customisation"] = {"S": customisation}
 
     transact_items: list[dict[str, Any]] = [
         {
@@ -251,7 +292,8 @@ def _build_transact_items(
     return transact_items
 
 
-def _is_transaction_conflict(err: ClientError) -> bool:
+def is_transaction_conflict(err: ClientError) -> bool:
+    """Return True if `err` is a transient DynamoDB transaction conflict or throttling error."""
     code = err.response.get("Error", {}).get("Code", "")
     if code in TRANSIENT_CONFLICT_CODES:
         return True
@@ -272,6 +314,7 @@ def reserve_order(
     order_id: str | None = None,
     durations: StepDurations = DEFAULT_DURATIONS,
     max_retries: int = DEFAULT_MAX_RETRIES,
+    max_replan_attempts: int = DEFAULT_MAX_REPLAN_ATTEMPTS,
     base_backoff_seconds: float = DEFAULT_BASE_BACKOFF_SECONDS,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> ReservationResult:
@@ -282,13 +325,16 @@ def reserve_order(
     now_ist = to_ist(now)
     due_ist = to_ist(due)
 
-    existing = _get_order_by_idempotency_key(client, table_name, idempotency_key)
-    if existing is not None:
-        return ReservationResult(
-            outcome=ReservationOutcome.RESERVED,
-            order=existing,
-            idempotent_replay=True,
-        )
+    existing_res = _resolve_idempotent_request(
+        client=client,
+        table_name=table_name,
+        idempotency_key=idempotency_key,
+        due_ist=due_ist,
+        product=product,
+        customisation=customisation,
+    )
+    if existing_res is not None:
+        return existing_res
 
     assigned_order_id = order_id or str(uuid.uuid4())
     req = OrderRequest(order_id=assigned_order_id, product=product, durations=durations)
@@ -318,11 +364,15 @@ def reserve_order(
         idempotency_key=idempotency_key,
         product=product,
         customisation=customisation,
+        requested_due=due_ist,
         plan=plan,
         now_ist=now_ist,
     )
 
-    for attempt in range(max_retries + 1):
+    conflict_attempts = 0
+    replan_attempts = 0
+
+    while True:
         try:
             client.transact_write_items(TransactItems=transact_items)
             stored = StoredOrder(
@@ -340,9 +390,12 @@ def reserve_order(
                 idempotent_replay=False,
             )
         except ClientError as err:
-            if _is_transaction_conflict(err):
-                if attempt < max_retries:
-                    delay = base_backoff_seconds * (2**attempt) + random.uniform(0, base_backoff_seconds)
+            if is_transaction_conflict(err):
+                if conflict_attempts < max_retries:
+                    delay = base_backoff_seconds * (2**conflict_attempts) + random.uniform(
+                        0, base_backoff_seconds
+                    )
+                    conflict_attempts += 1
                     sleep_fn(delay)
                     continue
                 raise
@@ -351,31 +404,48 @@ def reserve_order(
                 reasons = err.response.get("CancellationReasons", [])
                 # Check if the idempotency item (index 1) lost a concurrent race.
                 if len(reasons) > 1 and reasons[1].get("Code") == "ConditionalCheckFailed":
-                    replayed = _get_order_by_idempotency_key(client, table_name, idempotency_key)
-                    if replayed is not None:
-                        return ReservationResult(
-                            outcome=ReservationOutcome.RESERVED,
-                            order=replayed,
-                            idempotent_replay=True,
-                        )
+                    replayed_res = _resolve_idempotent_request(
+                        client=client,
+                        table_name=table_name,
+                        idempotency_key=idempotency_key,
+                        due_ist=due_ist,
+                        product=product,
+                        customisation=customisation,
+                    )
+                    if replayed_res is not None:
+                        return replayed_res
 
-                # Otherwise a slot (or order id) conflicted; reload state and recalculate alternative.
+                # Otherwise a slot conflicted; reload state and check if same due is still feasible.
                 fresh_calendar = load_calendar_for_days(
                     client, table_name, [target_day, target_day + timedelta(days=1)]
                 )
                 recheck = schedule(req, due=due_ist, now=now_ist, calendar=fresh_calendar)
-                alt_plan = (
-                    recheck.plan
-                    if recheck.feasible and recheck.plan is not None
-                    else next_slot(req, due=due_ist, now=now_ist, calendar=fresh_calendar)
-                )
-                conflict_reason = recheck.reason if not recheck.feasible else FailureReason.RIDER_BUSY
+                if recheck.feasible and recheck.plan is not None:
+                    if replan_attempts < max_replan_attempts:
+                        replan_attempts += 1
+                        plan = recheck.plan
+                        transact_items = _build_transact_items(
+                            table_name=table_name,
+                            order_id=assigned_order_id,
+                            idempotency_key=idempotency_key,
+                            product=product,
+                            customisation=customisation,
+                            requested_due=due_ist,
+                            plan=plan,
+                            now_ist=now_ist,
+                        )
+                        continue
+                    return ReservationResult(
+                        outcome=ReservationOutcome.CONFLICT,
+                        reason=FailureReason.RIDER_BUSY,
+                        alternative_plan=recheck.plan,
+                    )
+
+                alt_plan = next_slot(req, due=due_ist, now=now_ist, calendar=fresh_calendar)
                 return ReservationResult(
                     outcome=ReservationOutcome.CONFLICT,
-                    reason=conflict_reason,
+                    reason=recheck.reason,
                     alternative_plan=alt_plan,
                 )
 
             raise
-
-    raise RuntimeError("Unreachable transaction retry termination")
