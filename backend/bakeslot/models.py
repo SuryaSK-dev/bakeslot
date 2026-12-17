@@ -164,6 +164,7 @@ class SchedulePlan:
     bake: TimeBlock
     decorate: TimeBlock
     ride: TimeBlock
+    cool_minutes: int = DEFAULT_DURATIONS.cool
 
     @property
     def cool_start(self) -> datetime:
@@ -171,7 +172,7 @@ class SchedulePlan:
 
     @property
     def cool_end(self) -> datetime:
-        return self.bake.end + timedelta(minutes=DEFAULT_DURATIONS.cool)
+        return self.bake.end + timedelta(minutes=self.cool_minutes)
 
     def blocks(self) -> tuple[TimeBlock, TimeBlock, TimeBlock, TimeBlock]:
         """Return all resource-consuming blocks in chronological order."""

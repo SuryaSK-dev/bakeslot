@@ -14,6 +14,7 @@ from bakeslot.models import (
     Resource,
     ScheduledOrder,
     SlotCalendar,
+    StepDurations,
     StepName,
     TimeBlock,
     round_down_15,
@@ -315,6 +316,71 @@ class TestRecovery:
         change = recovery.changes[0]
         assert change.outcome == RecoveryOutcome.UNFULFILLABLE
         assert change.new_plan is None
+
+    def test_schedule_plan_cool_end_uses_order_durations(self) -> None:
+        cal = SlotCalendar()
+        custom_order = OrderRequest(
+            order_id="ORD-CUSTOM-COOL",
+            durations=StepDurations(prep=30, bake=45, cool=90, decorate=45, ride=30),
+        )
+        res = schedule(custom_order, due=ist(18, 0), now=ist(10, 0), calendar=cal)
+        assert res.feasible and res.plan is not None
+        assert res.plan.cool_start == res.plan.bake.end
+        assert res.plan.cool_end == res.plan.bake.end + timedelta(minutes=90)
+
+    def test_rider_outage_during_in_progress_ride_reschedules_ride(self) -> None:
+        cal = SlotCalendar()
+        # Due 18:00 -> prep 14:30-15:00, bake 15:00-15:45, decorate 16:45-17:30, ride 17:30-18:00.
+        order = self._reserve_scheduled(cal, "ORD-RIDE-HIT", due=ist(18, 0), now=ist(10, 0))
+        # At now=17:45, ride is in progress (17:30 < 17:45 < 18:00) and hit by rider outage 17:45-18:30.
+        outage = Outage(resource=Resource.RIDER, start=ist(17, 45), end=ist(18, 30))
+        recovery = plan_recovery([order], outage=outage, now=ist(17, 45))
+
+        assert len(recovery.changes) == 1
+        change = recovery.changes[0]
+        assert change.outcome == RecoveryOutcome.RESCHEDULED
+        assert change.new_plan is not None
+        assert change.new_plan.prep == order.plan.prep
+        assert change.new_plan.bake == order.plan.bake
+        assert change.new_plan.decorate == order.plan.decorate
+        assert change.new_plan.ride == TimeBlock(Resource.RIDER, ist(18, 30), ist(19, 0), StepName.RIDE)
+        assert change.new_plan.due == ist(19, 0)
+
+    def test_baker_outage_during_in_progress_decorate_reschedules_decorate_and_ride(self) -> None:
+        cal = SlotCalendar()
+        # Due 18:00 -> prep 14:30-15:00, bake 15:00-15:45, decorate 16:45-17:30, ride 17:30-18:00.
+        order = self._reserve_scheduled(cal, "ORD-DEC-HIT", due=ist(18, 0), now=ist(10, 0))
+        # At now=17:00, decorate is in progress (16:45 < 17:00 < 17:30) and hit by baker outage 17:00-18:00.
+        outage = Outage(resource=Resource.BAKER, start=ist(17, 0), end=ist(18, 0))
+        recovery = plan_recovery([order], outage=outage, now=ist(17, 0))
+
+        assert len(recovery.changes) == 1
+        change = recovery.changes[0]
+        assert change.outcome == RecoveryOutcome.RESCHEDULED
+        assert change.new_plan is not None
+        assert change.new_plan.prep == order.plan.prep
+        assert change.new_plan.bake == order.plan.bake
+        assert change.new_plan.decorate == TimeBlock(Resource.BAKER, ist(18, 0), ist(18, 45), StepName.DECORATE)
+        assert change.new_plan.ride == TimeBlock(Resource.RIDER, ist(18, 45), ist(19, 15), StepName.RIDE)
+        assert change.new_plan.due == ist(19, 15)
+
+    def test_baker_outage_during_in_progress_prep_reschedules_all_steps(self) -> None:
+        cal = SlotCalendar()
+        # Due 18:00 -> prep 14:30-15:00, bake 15:00-15:45, decorate 16:45-17:30, ride 17:30-18:00.
+        order = self._reserve_scheduled(cal, "ORD-PREP-HIT", due=ist(18, 0), now=ist(10, 0))
+        # At now=14:45, prep is in progress (14:30 < 14:45 < 15:00) and hit by baker outage 14:45-15:30.
+        outage = Outage(resource=Resource.BAKER, start=ist(14, 45), end=ist(15, 30))
+        recovery = plan_recovery([order], outage=outage, now=ist(14, 45))
+
+        assert len(recovery.changes) == 1
+        change = recovery.changes[0]
+        assert change.outcome == RecoveryOutcome.RESCHEDULED
+        assert change.new_plan is not None
+        assert change.new_plan.prep == TimeBlock(Resource.BAKER, ist(15, 30), ist(16, 0), StepName.PREP)
+        assert change.new_plan.bake == TimeBlock(Resource.OVEN, ist(16, 0), ist(16, 45), StepName.BAKE)
+        assert change.new_plan.decorate == TimeBlock(Resource.BAKER, ist(17, 45), ist(18, 30), StepName.DECORATE)
+        assert change.new_plan.ride == TimeBlock(Resource.RIDER, ist(18, 30), ist(19, 0), StepName.RIDE)
+        assert change.new_plan.due == ist(19, 0)
         assert change.reason == FailureReason.OVEN_BUSY
         assert "unable to fulfill" in change.draft_message.lower()
         assert "ORD-U" in change.draft_message
@@ -342,3 +408,68 @@ class TestRecovery:
         change = recovery.changes[0]
         assert change.outcome == RecoveryOutcome.UNFULFILLABLE
         assert change.new_plan is None
+
+    def test_schedule_plan_cool_end_uses_order_durations(self) -> None:
+        cal = SlotCalendar()
+        custom_order = OrderRequest(
+            order_id="ORD-CUSTOM-COOL",
+            durations=StepDurations(prep=30, bake=45, cool=90, decorate=45, ride=30),
+        )
+        res = schedule(custom_order, due=ist(18, 0), now=ist(10, 0), calendar=cal)
+        assert res.feasible and res.plan is not None
+        assert res.plan.cool_start == res.plan.bake.end
+        assert res.plan.cool_end == res.plan.bake.end + timedelta(minutes=90)
+
+    def test_rider_outage_during_in_progress_ride_reschedules_ride(self) -> None:
+        cal = SlotCalendar()
+        # Due 18:00 -> prep 14:30-15:00, bake 15:00-15:45, decorate 16:45-17:30, ride 17:30-18:00.
+        order = self._reserve_scheduled(cal, "ORD-RIDE-HIT", due=ist(18, 0), now=ist(10, 0))
+        # At now=17:45, ride is in progress (17:30 < 17:45 < 18:00) and hit by rider outage 17:45-18:30.
+        outage = Outage(resource=Resource.RIDER, start=ist(17, 45), end=ist(18, 30))
+        recovery = plan_recovery([order], outage=outage, now=ist(17, 45))
+
+        assert len(recovery.changes) == 1
+        change = recovery.changes[0]
+        assert change.outcome == RecoveryOutcome.RESCHEDULED
+        assert change.new_plan is not None
+        assert change.new_plan.prep == order.plan.prep
+        assert change.new_plan.bake == order.plan.bake
+        assert change.new_plan.decorate == order.plan.decorate
+        assert change.new_plan.ride == TimeBlock(Resource.RIDER, ist(18, 30), ist(19, 0), StepName.RIDE)
+        assert change.new_plan.due == ist(19, 0)
+
+    def test_baker_outage_during_in_progress_decorate_reschedules_decorate_and_ride(self) -> None:
+        cal = SlotCalendar()
+        # Due 18:00 -> prep 14:30-15:00, bake 15:00-15:45, decorate 16:45-17:30, ride 17:30-18:00.
+        order = self._reserve_scheduled(cal, "ORD-DEC-HIT", due=ist(18, 0), now=ist(10, 0))
+        # At now=17:00, decorate is in progress (16:45 < 17:00 < 17:30) and hit by baker outage 17:00-18:00.
+        outage = Outage(resource=Resource.BAKER, start=ist(17, 0), end=ist(18, 0))
+        recovery = plan_recovery([order], outage=outage, now=ist(17, 0))
+
+        assert len(recovery.changes) == 1
+        change = recovery.changes[0]
+        assert change.outcome == RecoveryOutcome.RESCHEDULED
+        assert change.new_plan is not None
+        assert change.new_plan.prep == order.plan.prep
+        assert change.new_plan.bake == order.plan.bake
+        assert change.new_plan.decorate == TimeBlock(Resource.BAKER, ist(18, 0), ist(18, 45), StepName.DECORATE)
+        assert change.new_plan.ride == TimeBlock(Resource.RIDER, ist(18, 45), ist(19, 15), StepName.RIDE)
+        assert change.new_plan.due == ist(19, 15)
+
+    def test_baker_outage_during_in_progress_prep_reschedules_all_steps(self) -> None:
+        cal = SlotCalendar()
+        # Due 18:00 -> prep 14:30-15:00, bake 15:00-15:45, decorate 16:45-17:30, ride 17:30-18:00.
+        order = self._reserve_scheduled(cal, "ORD-PREP-HIT", due=ist(18, 0), now=ist(10, 0))
+        # At now=14:45, prep is in progress (14:30 < 14:45 < 15:00) and hit by baker outage 14:45-15:30.
+        outage = Outage(resource=Resource.BAKER, start=ist(14, 45), end=ist(15, 30))
+        recovery = plan_recovery([order], outage=outage, now=ist(14, 45))
+
+        assert len(recovery.changes) == 1
+        change = recovery.changes[0]
+        assert change.outcome == RecoveryOutcome.RESCHEDULED
+        assert change.new_plan is not None
+        assert change.new_plan.prep == TimeBlock(Resource.BAKER, ist(15, 30), ist(16, 0), StepName.PREP)
+        assert change.new_plan.bake == TimeBlock(Resource.OVEN, ist(16, 0), ist(16, 45), StepName.BAKE)
+        assert change.new_plan.decorate == TimeBlock(Resource.BAKER, ist(17, 45), ist(18, 30), StepName.DECORATE)
+        assert change.new_plan.ride == TimeBlock(Resource.RIDER, ist(18, 30), ist(19, 0), StepName.RIDE)
+        assert change.new_plan.due == ist(19, 0)

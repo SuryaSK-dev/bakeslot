@@ -191,6 +191,7 @@ def _schedule_with_fixed(
             bake=bake_block,
             decorate=decorate_block,
             ride=ride_block,
+            cool_minutes=durations.cool,
         ),
     )
 
@@ -278,6 +279,9 @@ def _fixed_steps_for_order(
     for block in order.plan.blocks():
         is_finished = block.end <= now_ist
         is_in_progress = block.start < now_ist < block.end
+        if is_in_progress and block.resource == outage.resource and _overlaps(block, outage_start, outage_end):
+            # An in-progress step hit by an outage on its own resource must be rescheduled.
+            continue
         if is_finished or is_in_progress:
             fixed[block.step] = block
 
