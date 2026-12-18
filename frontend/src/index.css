@@ -25,8 +25,11 @@
   box-sizing: border-box;
 }
 
+html,
 body {
   margin: 0;
+  max-width: 100%;
+  overflow-x: clip;
   font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   background: radial-gradient(circle at top right, #ffeccf 0%, var(--bg-cream) 48%);
   color: var(--ink-cocoa);
@@ -60,15 +63,18 @@ p {
 }
 
 .app-shell {
+  width: 100%;
   max-width: 1180px;
   margin: 0 auto;
-  padding: 1rem 0.9rem 3rem;
+  padding: 0.9rem 0.9rem 3rem;
   display: flex;
   flex-direction: column;
   gap: 1rem;
 }
 
 .hero-bar {
+  width: 100%;
+  min-width: 0;
   background: linear-gradient(135deg, #3c2218 0%, #5c3121 62%, #8b4225 100%);
   color: #fff8f0;
   border-radius: var(--radius);
@@ -83,6 +89,11 @@ p {
   display: flex;
   align-items: center;
   gap: 0.85rem;
+  min-width: 0;
+}
+
+.brand > div {
+  min-width: 0;
 }
 
 .brand-mark {
@@ -107,8 +118,13 @@ p {
 
 .controls-bar {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
+  min-width: 0;
+}
+
+.control-field {
+  min-width: 0;
 }
 
 .hero-bar .control-field > span {
@@ -118,6 +134,7 @@ p {
 .passcode-input-wrap {
   display: flex;
   gap: 0.45rem;
+  min-width: 0;
 }
 
 .passcode-input-wrap input {
@@ -129,6 +146,7 @@ p {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  min-width: 0;
 }
 
 .main-primary,
@@ -136,9 +154,12 @@ p {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  min-width: 0;
 }
 
 .card {
+  width: 100%;
+  min-width: 0;
   background: var(--bg-card);
   border: 1px solid var(--border-crust);
   border-radius: var(--radius);
@@ -154,6 +175,8 @@ p {
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.75rem;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .eyebrow {
@@ -176,6 +199,19 @@ p {
   white-space: nowrap;
 }
 
+.parser-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.section-divider {
+  border: 0;
+  border-top: 1px dashed var(--border-crust);
+  margin: 0.15rem 0;
+}
+
 .form-stack {
   display: flex;
   flex-direction: column;
@@ -185,7 +221,7 @@ p {
 .field-row,
 .field-row-3 {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
 }
 
@@ -193,6 +229,7 @@ p {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
+  min-width: 0;
 }
 
 .field span {
@@ -202,21 +239,44 @@ p {
 }
 
 input,
-select {
+select,
+textarea {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 44px;
   padding: 0.55rem 0.75rem;
   border-radius: 10px;
   border: 1px solid var(--border-crust);
   background: #fffdfb;
   color: var(--ink-cocoa);
+  font-family: inherit;
   font-size: 0.95rem;
 }
 
+textarea {
+  resize: vertical;
+  min-height: 68px;
+}
+
 input:focus,
-select:focus {
+select:focus,
+textarea:focus {
   outline: 2px solid var(--accent-saffron);
   outline-offset: 1px;
+}
+
+.field-missing input,
+.field-missing select {
+  border-color: var(--accent-terracotta);
+  background: #fff4ec;
+  box-shadow: 0 0 0 2px rgba(200, 90, 50, 0.16);
+}
+
+.field-hint {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent-terracotta-dark);
 }
 
 .btn {
@@ -277,6 +337,9 @@ select:focus {
 }
 
 .alert {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   border-radius: 12px;
   padding: 0.8rem 0.9rem;
   display: flex;
@@ -330,7 +393,10 @@ select:focus {
 }
 
 .timeline-scroll {
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   padding-bottom: 0.35rem;
 }
 
@@ -352,6 +418,7 @@ select:focus {
 .timeline-hours {
   position: relative;
   height: 18px;
+  overflow: hidden;
 }
 
 .hour-mark {
@@ -364,6 +431,13 @@ select:focus {
 }
 
 .timeline-label-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  height: 100%;
+  justify-content: center;
+  background: var(--bg-card);
+  padding-right: 0.35rem;
   display: flex;
   flex-direction: column;
   font-size: 0.84rem;
@@ -461,6 +535,8 @@ select:focus {
 
 .order-item,
 .change-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   border: 1px solid var(--border-crust);
   background: var(--bg-soft);
   border-radius: 12px;
@@ -548,14 +624,20 @@ select:focus {
 
 .before-after {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 0.5rem;
+  min-width: 0;
   background: #ffffff;
   border: 1px solid var(--border-crust);
   border-radius: 10px;
   padding: 0.55rem 0.65rem;
   font-size: 0.84rem;
+}
+
+.before-after > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .ba-label {
@@ -578,6 +660,9 @@ select:focus {
 }
 
 .message-box {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   background: #ffffff;
   border: 1px solid var(--border-crust);
   border-radius: 10px;
@@ -601,7 +686,7 @@ select:focus {
   }
 
   .field-row {
-    grid-template-columns: 160px 1fr;
+    grid-template-columns: 1fr 1fr;
   }
 
   .field-row-3 {

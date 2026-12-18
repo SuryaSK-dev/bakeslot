@@ -124,6 +124,7 @@ export function App() {
           <OrderFormPanel
             selectedDate={selectedDate}
             passcode={passcode}
+            onDateChange={setSelectedDate}
             onOrderReserved={handleOrderReserved}
           />
           <DisruptionPanel

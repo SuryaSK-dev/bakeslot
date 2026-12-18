@@ -93,3 +93,11 @@ export interface DisruptionPlan {
   can_apply: boolean;
   can_apply_reason?: string;
 }
+
+export interface ParsedOrderResponse {
+  product: string | null;
+  due: string | null;
+  customisation: string | null;
+  confidence: number;
+  missing: string[];
+}

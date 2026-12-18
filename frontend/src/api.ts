@@ -2,6 +2,7 @@ import type {
   DisruptionPlan,
   OrderConflictResponse,
   OrderSuccessResponse,
+  ParsedOrderResponse,
   Resource,
   ScheduleResponse,
 } from "./types";
@@ -133,5 +134,13 @@ export async function approveDisruption(planId: string, passcode: string): Promi
     passcode,
     { method: "POST" },
   );
+  return data;
+}
+
+export async function parseOrderMessage(text: string, passcode: string): Promise<ParsedOrderResponse> {
+  const { data } = await requestJson<ParsedOrderResponse>("/parse-order", passcode, {
+    method: "POST",
+    body: JSON.stringify({ text }),
+  });
   return data;
 }
