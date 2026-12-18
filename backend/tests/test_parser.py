@@ -412,7 +412,7 @@ PARSER_CASES: list[tuple[str, dict[str, Any]]] = [
         {
             "product": None,
             "due": None,
-            "customisation": "bhaiya",
+            "customisation": None,
             "missing": ["product", "date", "time"],
         },
     ),
@@ -423,6 +423,439 @@ PARSER_CASES: list[tuple[str, dict[str, Any]]] = [
             "due": None,
             "customisation": "eggless sugar free",
             "missing": ["product", "date", "time"],
+        },
+    ),
+    # --- Regression cases (Requirements 1-5) ---
+    (
+        "kal 6:30 pm chocolate cake 2 kg",
+        {
+            "product": "chocolate cake",
+            "due": ist(2026, 12, 19, 18, 30),
+            "customisation": "2 kg",
+            "missing": [],
+        },
+    ),
+    (
+        "kal shaam chocolate cake 2 kg",
+        {
+            "product": "chocolate cake",
+            "due": None,
+            "customisation": "2 kg",
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal raat 12 baje cake",
+        {
+            "product": "cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal raat 1 baje chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal raat 2 baje cake",
+        {
+            "product": "cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal raat 3 baje vanilla cake",
+        {
+            "product": "vanilla cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal raat 4 baje red velvet",
+        {
+            "product": "red velvet cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal 6pm chocolate cake and vanilla cake",
+        {
+            "product": None,
+            "due": ist(2026, 12, 19, 18, 0),
+            "customisation": None,
+            "missing": ["product"],
+            "max_confidence": 0.49,
+        },
+    ),
+    (
+        "tomorrow 5pm 2 cakes",
+        {
+            "product": "cake",
+            "due": ist(2026, 12, 19, 17, 0),
+            "customisation": None,
+            "missing": ["quantity"],
+            "max_confidence": 0.49,
+        },
+    ),
+    (
+        "kal shaam 6 baje 2 chocolate cakes",
+        {
+            "product": "chocolate cake",
+            "due": ist(2026, 12, 19, 18, 0),
+            "customisation": None,
+            "missing": ["quantity"],
+            "max_confidence": 0.49,
+        },
+    ),
+    (
+        "kal shaam 6 baje bhaiya ek chocolate cake chahiye, eggless",
+        {
+            "product": "chocolate cake",
+            "due": ist(2026, 12, 19, 18, 0),
+            "customisation": "eggless",
+            "missing": [],
+        },
+    ),
+    (
+        "Sunday 5pm chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": ist(2026, 12, 20, 17, 0),
+            "customisation": None,
+            "missing": [],
+        },
+    ),
+    (
+        "next friday 6pm red velvet",
+        {
+            "product": "red velvet cake",
+            "due": ist(2026, 12, 25, 18, 0),
+            "customisation": None,
+            "missing": [],
+        },
+    ),
+    (
+        "kal raat saade 8 baje vanilla cake",
+        {
+            "product": "vanilla cake",
+            "due": ist(2026, 12, 19, 20, 30),
+            "customisation": None,
+            "missing": [],
+        },
+    ),
+    (
+        "kal raat sadhe 8 baje chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": ist(2026, 12, 19, 20, 30),
+            "customisation": None,
+            "missing": [],
+        },
+    ),
+    (
+        "kal dopahar dhai baje chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": ist(2026, 12, 19, 14, 30),
+            "customisation": None,
+            "missing": [],
+        },
+    ),
+    (
+        "kal shaam pauney 7 baje red velvet",
+        {
+            "product": "red velvet cake",
+            "due": ist(2026, 12, 19, 18, 45),
+            "customisation": None,
+            "missing": [],
+        },
+    ),
+    # --- 30+ Adversarial cases ---
+    (
+        "kal 5pm vanilla cake 2-3 kg eggless",
+        {
+            "product": "vanilla cake",
+            "due": ist(2026, 12, 19, 17, 0),
+            "customisation": "2-3 kg eggless",
+            "missing": [],
+        },
+    ),
+    (
+        "tomorrow 4pm red velvet 2 pound",
+        {
+            "product": "red velvet cake",
+            "due": ist(2026, 12, 19, 16, 0),
+            "customisation": "2 pound",
+            "missing": [],
+        },
+    ),
+    (
+        "tomorrow 4pm cake 12 pieces",
+        {
+            "product": "cake",
+            "due": ist(2026, 12, 19, 16, 0),
+            "customisation": "12 pieces",
+            "missing": [],
+        },
+    ),
+    (
+        "tomorrow 4pm chocolate cake 2.5 kg",
+        {
+            "product": "chocolate cake",
+            "due": ist(2026, 12, 19, 16, 0),
+            "customisation": "2.5 kg",
+            "missing": [],
+        },
+    ),
+    (
+        "kal 6:30 pm shaam chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": ist(2026, 12, 19, 18, 30),
+            "customisation": None,
+            "missing": [],
+        },
+    ),
+    (
+        "kal 6:30 am shaam chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal 18:30 am chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal 12:75 pm chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal 12 am chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "tomorrow midnight chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal raat 5 baje chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal dhai baje chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal pauney 7 chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal saade 8 chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal shaam dhai kg chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": None,
+            "customisation": "dhai kg",
+            "missing": ["time"],
+        },
+    ),
+    (
+        "tomorrow 5pm two vanilla cakes",
+        {
+            "product": "vanilla cake",
+            "due": ist(2026, 12, 19, 17, 0),
+            "customisation": None,
+            "missing": ["quantity"],
+            "max_confidence": 0.49,
+        },
+    ),
+    (
+        "kal 6pm do chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": ist(2026, 12, 19, 18, 0),
+            "customisation": None,
+            "missing": ["quantity"],
+            "max_confidence": 0.49,
+        },
+    ),
+    (
+        "tomorrow 5pm 1 chocolate cake and 1 red velvet",
+        {
+            "product": None,
+            "due": ist(2026, 12, 19, 17, 0),
+            "customisation": None,
+            "missing": ["product"],
+            "max_confidence": 0.49,
+        },
+    ),
+    (
+        "kal 5pm chocolate and vanilla cake",
+        {
+            "product": None,
+            "due": ist(2026, 12, 19, 17, 0),
+            "customisation": None,
+            "missing": ["product"],
+            "max_confidence": 0.49,
+        },
+    ),
+    (
+        "next monday 11am vanilla cake",
+        {
+            "product": "vanilla cake",
+            "due": ist(2026, 12, 21, 11, 0),
+            "customisation": None,
+            "missing": [],
+        },
+    ),
+    (
+        "next sunday 6pm chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["date"],
+        },
+    ),
+    (
+        "ravivar shaam 6 baje chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": ist(2026, 12, 20, 18, 0),
+            "customisation": None,
+            "missing": [],
+        },
+    ),
+    (
+        "kal 6:30 pm chocolate cake, happy 21st birthday",
+        {
+            "product": "chocolate cake",
+            "due": ist(2026, 12, 19, 18, 30),
+            "customisation": "happy 21st birthday",
+            "missing": [],
+        },
+    ),
+    (
+        "kal 6pm chocolate cake, 24 dec",
+        {
+            "product": "chocolate cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["date"],
+        },
+    ),
+    (
+        "tomorrow 5pm or morning 10am cake",
+        {
+            "product": "cake",
+            "due": None,
+            "customisation": None,
+            "missing": ["time"],
+        },
+    ),
+    (
+        "kal 6pm bhaiya cake bhej dena please",
+        {
+            "product": "cake",
+            "due": ist(2026, 12, 19, 18, 0),
+            "customisation": None,
+            "missing": [],
+        },
+    ),
+    (
+        "aaj shaam 6 baje ek red velvet chahiye ji",
+        {
+            "product": "red velvet cake",
+            "due": ist(2026, 12, 18, 18, 0),
+            "customisation": None,
+            "missing": [],
+        },
+    ),
+    (
+        "kal 5pm chocolate cake with 2 tier",
+        {
+            "product": "chocolate cake",
+            "due": ist(2026, 12, 19, 17, 0),
+            "customisation": "2 tier",
+            "missing": [],
+        },
+    ),
+    (
+        "tomorrow 6pm 3x chocolate cake",
+        {
+            "product": "chocolate cake",
+            "due": ist(2026, 12, 19, 18, 0),
+            "customisation": None,
+            "missing": ["quantity"],
+            "max_confidence": 0.49,
+        },
+    ),
+    (
+        "kal 6pm chocolate cake, call 9876543210",
+        {
+            "product": "chocolate cake",
+            "due": ist(2026, 12, 19, 18, 0),
+            "customisation": "call 9876543210",
+            "missing": [],
         },
     ),
 ]
@@ -436,6 +869,8 @@ def test_rule_based_parser_realistic_messages(text: str, expected: dict[str, Any
     assert parsed["customisation"] == expected["customisation"]
     assert parsed["missing"] == expected["missing"]
     assert 0.0 <= parsed["confidence"] <= 1.0
+    if "max_confidence" in expected:
+        assert parsed["confidence"] <= expected["max_confidence"]
     if not expected["missing"]:
         assert parsed["confidence"] >= 0.85
 
