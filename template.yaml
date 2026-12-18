@@ -20,7 +20,6 @@ Globals:
     MemorySize: 256
     Environment:
       Variables:
-        TABLE_NAME: !Ref BakeSlotTable
         DEMO_PASSCODE: !Ref DemoPasscode
 
 Resources:
@@ -75,6 +74,9 @@ Resources:
     Properties:
       CodeUri: backend/
       Handler: bakeslot.orders_handler.lambda_handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref BakeSlotTable
       Policies:
         - Statement:
             - Effect: Allow
@@ -99,6 +101,9 @@ Resources:
     Properties:
       CodeUri: backend/
       Handler: bakeslot.schedule_handler.lambda_handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref BakeSlotTable
       Policies:
         - Statement:
             - Effect: Allow
@@ -120,6 +125,9 @@ Resources:
     Properties:
       CodeUri: backend/
       Handler: bakeslot.recovery_handler.lambda_handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref BakeSlotTable
       Policies:
         - Statement:
             - Effect: Allow
@@ -147,6 +155,21 @@ Resources:
             Path: /disruptions/{id}/approve
             Method: POST
 
+  ParserFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/
+      Handler: bakeslot.parser_handler.lambda_handler
+      Policies:
+        - AWSLambdaBasicExecutionRole
+      Events:
+        PostParseOrder:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BakeSlotHttpApi
+            Path: /parse-order
+            Method: POST
+
 Outputs:
   ApiEndpoint:
     Description: HTTP API endpoint URL
@@ -163,3 +186,6 @@ Outputs:
   RecoveryFunctionName:
     Description: Recovery Lambda function name
     Value: !Ref RecoveryFunction
+  ParserFunctionName:
+    Description: Order Parser Lambda function name
+    Value: !Ref ParserFunction
