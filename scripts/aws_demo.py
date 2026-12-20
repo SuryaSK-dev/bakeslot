@@ -1,5 +1,6 @@
 """Run the integrated React app against actual Lambda handlers and Moto DynamoDB."""
 import os
+import json
 import secrets
 import sys
 from http.server import HTTPServer, SimpleHTTPRequestHandler
@@ -28,6 +29,12 @@ class Gateway(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=ROOT / "frontend/dist-emulator", **kwargs)
 
     def do_GET(self):
+        if self.path == "/api/review":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(self.server.review).encode())
+            return
         if self.path.startswith("/api/"):
             return self.invoke()
         return super().do_GET()
@@ -41,7 +48,7 @@ class Gateway(SimpleHTTPRequestHandler):
         handler = ROUTES.get(path)
         if path.startswith("/disruptions/") and path.endswith("/approve"):
             handler = recovery_handler
-        if not handler or self.headers.get("Host") != "127.0.0.1:5294":
+        if not handler or self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
             return self.send_error(404)
         size = int(self.headers.get("Content-Length", "0"))
         if size > 4096:
@@ -66,7 +73,12 @@ def serve():
     client = boto3.client("dynamodb", region_name="ap-south-1")
     template = yaml.load((ROOT / "template.yaml").read_text(encoding="utf8"), Loader=yaml.BaseLoader)
     client.create_table(TableName=os.environ["TABLE_NAME"], **template["Resources"]["BakeSlotTable"]["Properties"])
-    with HTTPServer(("127.0.0.1", 5294), Gateway) as server:
+    review = "--review" in sys.argv
+    with HTTPServer(("127.0.0.1", 5295 if review else 5294), Gateway) as server:
+        server.review = {}
+        if review:
+            from review_data import populate
+            server.review = populate(client)
         server.ddb = client
         server.serve_forever()
 

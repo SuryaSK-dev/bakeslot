@@ -64,11 +64,11 @@ def run(client, table, data, now):
     baker = data.get("view") == "baker"
     calendars = {}
 
-    def candidate(row):
+    def candidate(row, evidence=None):
         day = datetime.fromisoformat(row["requested"]).date()
         if day not in calendars:
             calendars[day] = load_calendar_for_days(client, table, [day, day + timedelta(days=1)])
-        schedule, reason = find_plan(row, calendars[day], now)
+        schedule, reason = find_plan(row, calendars[day], now, evidence)
         return schedule, describe(row, schedule, recipe(row), reason) if schedule else None
 
     if action != "list":
@@ -138,12 +138,15 @@ def run(client, table, data, now):
             hydrate(confirmed[item["order_id"]["S"]], item)
     for row in rows:
         if row["status"] in ("Review", "Time offered"):
-            _, plan = candidate(row)
+            evidence = {}
+            _, plan = candidate(row, evidence)
             if row["status"] == "Time offered" and (not plan or plan["due"] != row["offered"]):
                 row.update(status="Review", rev=row["rev"]+1)
                 row["history"].append("Capacity changed. Returned to the bakery for review.")
                 client.put_item(**write_row(table, row, row["rev"]-1)["Put"])
             row["plan"] = plan
+            if baker:
+                row["evidence"] = evidence
         row.pop("owner")
     return sorted(rows, key=lambda r: r["created"], reverse=True)
 

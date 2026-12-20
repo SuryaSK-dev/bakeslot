@@ -7,12 +7,13 @@ from bakeslot.scheduler import schedule, next_slot
 
 MENU = {"Cocoa cupcakes": (95, 12), "Berry cupcakes": (110, 12), "Chocolate cake": (950, 1)}
 STAGES = ["Confirmed", "In production", "Packed", "Out for delivery", "Delivered"]
-REASONS = {"RIDER_BUSY": "The rider is on another delivery.",
+REASONS = {"RIDER_BUSY": "The rider is unavailable for this delivery.",
            "DECORATE_BUSY": "The baker has no finishing window before dispatch.",
            "PREP_BUSY": "Prep would overlap another job or start too early.",
            "OVEN_BUSY": "No oven window leaves enough cooling time.",
            "OUTSIDE_HOURS": "This batch needs more time within working hours.",
-           "PAST_DUE": "The requested time has passed."}
+           "PAST_DUE": "The requested time has passed.",
+           "TOO_SOON": "At least one step would have to start in the past."}
 
 
 def check(condition, message="Please review the order details."):
@@ -43,16 +44,30 @@ def recipe(row):
                               (45 if cake else 15)*n, 30)
 
 
-def find_plan(row, calendar, now):
+def find_plan(row, calendar, now, evidence=None):
     durations = recipe(row)
     request = OrderRequest(row["id"], row["product"], durations)
     due = datetime.fromisoformat(row["requested"])
     result = schedule(request, due, now, calendar)
     plan = result.plan or next_slot(request, due, now, calendar)
-    if not plan:
-        return None, ""
     reason = REASONS.get(result.reason, "The requested time fits the kitchen schedule."
                          if result.feasible else "The requested time is unavailable.")
+    if result.reason == "RIDER_BUSY":
+        start = due - timedelta(minutes=durations.ride)
+        reason = f"The rider is unavailable for the required {start:%H:%M}–{due:%H:%M} trip."
+    if evidence is not None:
+        # Mirror the scheduler's short-circuit order. Later checks have no result.
+        stages = [("Delivery", durations.ride, "RIDER_BUSY"),
+                  ("Decorating", durations.decorate, "DECORATE_BUSY"),
+                  ("Oven", durations.bake, "OVEN_BUSY"),
+                  ("Prep", durations.prep, "PREP_BUSY")]
+        blocked = next((i for i, stage in enumerate(stages) if result.reason == stage[2]), None)
+        evidence.update(reason=reason, cooling=durations.cool, checks=[
+            dict(label=label, minutes=minutes,
+                 state="Fits" if result.feasible or (blocked is not None and i < blocked)
+                 else "Blocked" if i == blocked else "Unchecked")
+            for i, (label, minutes, _) in enumerate(stages)
+        ])
     return plan, reason
 
 

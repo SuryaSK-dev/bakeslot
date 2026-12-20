@@ -1,3 +1,5 @@
+import { Impact } from "../Impact";
+import { duration } from "../kitchenMetrics";
 import { AlertTriangle, ArrowRight } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ApiError, approveDisruption, createDisruption } from "../api";
@@ -260,6 +262,7 @@ export function DisruptionPanel({
             </span>
           </div>
 
+          <Impact plan={plan}/>
           {!plan.can_apply && (
             <div className="notice notice-err" role="alert">
               <AlertTriangle size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -344,6 +347,17 @@ export function DisruptionPanel({
                       </div>
                     </div>
 
+                    {change.new_schedule && <div className="step-shifts">
+                      {change.new_due && change.outcome==="RESCHEDULED" &&
+                        <strong>Delivery delayed by {duration((Date.parse(change.new_due)-Date.parse(change.promised_due))/60000)}</strong>}
+                      {(["prep","bake","decorate","ride"] as const).map(step=>{
+                        const before=change.old_schedule[step].start;
+                        const after=change.new_schedule![step].start;
+                        if(before===after) return null;
+                        return <div key={step}><span>{formatProductName(step)}</span>
+                          <span>{formatTimeIST(before)} → {formatTimeIST(after)}</span></div>;
+                      })}
+                    </div>}
                     <div className="quote-copy-row">
                       <p>{customerMsg}</p>
                       <CopyButton

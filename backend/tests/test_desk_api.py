@@ -67,6 +67,11 @@ def test_legacy_conflict_and_customer_acceptance(ddb_client):
     _book_order(c,due=ist(18,0),now=ist(9,0),idem_key="legacy")
     data = request(12)
     pending, = invoke(c,"submit",**data)
+    evidence = pending["evidence"]
+    assert "17:30" in evidence["reason"]
+    assert [s["state"] for s in evidence["checks"]] == ["Blocked", "Unchecked", "Unchecked", "Unchecked"]
+    assert evidence["cooling"] == 30
+    assert "evidence" not in invoke(c, "list", view="customer", owner=data["owner"])[0]
     offer, = invoke(c,"approve",pending)
     assert offer["status"] == "Time offered"
     invoke(c,"accept",offer,view="customer",code=409)

@@ -1,5 +1,18 @@
 # BakeSlot | The office party order
 
+## Local operations review
+
+Run the following from the project root with frontend dependencies and the backend uv environment installed.
+
+```powershell
+npm.cmd --prefix frontend run emulator
+uv run --directory backend python ../scripts/aws_demo.py --review
+```
+
+Open [Operations](http://127.0.0.1:5295/#operations) and select Practice. The emulator creates three reservations and one competing request four days ahead through the workflow handler. Preview a rider outage from 17:30 to 18:00. Restarting the emulator discards changes. The optional local snapshot file lives in the ignored .aws-sam directory. To refresh it, run `backend\.venv\Scripts\python.exe scripts/review_data.py 2026-12-18 2026-12-19` with authorized AWS read access. Only scheduling fields are copied and identifiers are replaced. Historical data stays outside the frontend bundle.
+
+Capacity uses booked quarter-hours divided by staffed hours minus outages. Downtime sums unavailable resource minutes. The delivery book uses the scheduled delivery day. Review and offer counts use the originally requested day. At-risk counts include AtRisk and Unfulfillable records only. The work queue is a plan, not a live sensor reading. Delay sums the time shift for rescheduled deliveries, including overnight changes. Follow-up counts orders, not unique people.
+
 A customer organising a Christmas party needs 24 cupcakes delivered together. One trip can carry the order, but one oven tray holds only 12. A second customer requests another dozen for the same time. The baker needs to know which work can overlap, who gets the rider and whether the second customer accepts a later delivery.
 
 ## Integrated AWS workflow

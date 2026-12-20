@@ -1,3 +1,5 @@
+import { Evidence, Operations } from "./Operations";
+import { LayoutDashboard } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import App from "./App";
 import { ApiError, requestJson } from "./api";
@@ -11,15 +13,15 @@ import { BakeSlotMark } from "./components/BakeSlotMark";
 import { buildTimeOptions, formatDateIST, formatTimeIST, getTomorrowDateIST } from "./utils";
 
 type Plan = {due:string; reason:string; steps:{start:string; end:string; label:string; resource:string|null}[]};
-type Order = {rev?:number; version?:number; id:string; name:string; address:string; note:string; product:string; qty:number; trays:number;
+export type Order = {evidence?:{reason:string;cooling:number;checks:{label:string;minutes:number;state:string}[]};rev?:number; version?:number; id:string; name:string; address:string; note:string; product:string; qty:number; trays:number;
   requested:string; total:number; status:string; plan:Plan|null; history:string[]};
 const menu = [
   {name:"Cocoa cupcakes", price:95, capacity:12, detail:"Dark chocolate ganache"},
   {name:"Berry cupcakes", price:110, capacity:12, detail:"Strawberry buttercream"},
   {name:"Chocolate cake", price:950, capacity:1, detail:"1 kg · Chocolate truffle"},
 ];
-const tabs = ["Order", "My orders", "Bakery inbox"];
-const icons = [ShoppingBag, PackageCheck, ChefHat];
+const tabs = ["Order", "My orders", "Bakery inbox","Operations"];
+const icons = [ShoppingBag, PackageCheck, ChefHat, LayoutDashboard];
 const owner = localStorage.getItem("desk-owner") || crypto.randomUUID();
 localStorage.setItem("desk-owner", owner);
 const money = (v:number) => "₹" + v.toLocaleString("en-IN");
@@ -39,7 +41,12 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
     showBoard(true);
     window.scrollTo(0,0);
   }
-  const [tab, switchTab] = useState(location.hash === "#bakery" ? 2 : 0);
+  const [tab, switchTab] = useState(integrated && location.hash==="#operations"?3:location.hash==="#bakery"?2:location.hash==="#tracking"?1:0);
+  const [day,chooseDay]=useState(()=>{
+    const date=new URLSearchParams(location.search).get("day");
+    return date && /^\d{4}-\d\d-\d\d$/.test(date) && Number.isFinite(Date.parse(date))
+      ? date : new Date(Date.now()+330*60000).toISOString().slice(0,10);
+  });
   const [orders, setOrders] = useState<Order[]>([]);
   const [selected, select] = useState("");
   const [product, choose] = useState(menu[0]);
@@ -49,7 +56,7 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
   const [connected, online] = useState(false);
   const key = useRef(crypto.randomUUID());
   const serial = useRef(0);
-  const baker = tab === 2;
+  const baker = tab >= 2;
   const current = orders.find(o=>o.id===selected) || orders[0];
   const count = Math.ceil(qty/product.capacity);
   const tomorrow = getTomorrowDateIST();
@@ -62,7 +69,7 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
     select(id);
     warn("");
     if(t!==tab) setOrders([]);
-    history.replaceState(null,"",["#order","#tracking","#bakery"][t]);
+    history.replaceState(null,"",["#order","#tracking","#bakery","#operations"][t]);
     window.scrollTo(0,0);
   }
 
@@ -119,7 +126,7 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
   const changed = plan && current.requested!==plan.due;
   const actionable = !busy && connected;
   if(board) return <App passcode={passcode} setPasscode={setPasscode} initialDate={boardDate}
-    onBack={()=>{showBoard(false);go(2,selected);}}/>;
+    backLabel={tab===3?"Operations":"Bakery inbox"} onBack={()=>{showBoard(false);go(tab===3?3:2,selected);}}/>;
   if(locked) return <div className="desk"><main><div className="intro"><div className="logo"><BakeSlotMark/> BakeSlot</div></div>
     <form className="paper" onSubmit={e=>{e.preventDefault();warn("");setPasscode(draft.trim());setDraft("");}}>
       <h2>Open the demo kitchen</h2><p>Order for a celebration, review bulk requests or recover from a disruption. Use fictional details in this shared demo.</p>
@@ -129,13 +136,19 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
   return <div className="desk">
     <header><nav>
       <div className="logo"><BakeSlotMark size={36}/>BakeSlot</div>
-      <div className="tabs">{tabs.map((title,i)=>{
+      <div className="tabs">{tabs.slice(0,integrated?4:3).map((title,i)=>{
         const Icon=icons[i];
         return <button key={title} aria-pressed={tab===i} disabled={busy} onClick={()=>go(i)}><Icon size={17}/>{title}</button>;
       })}</div>
       <small className="local">{integrated?(emulator?"AWS emulator":"AWS demo"):"SQLite demo"} · IST</small>
     </nav></header>
     <main>
+      {tab===3 ? <>
+        {error && <p role="alert">{error}</p>}
+        {!connected && <p role="status">Connecting to the bakery inbox...</p>}
+        <Operations passcode={passcode} orders={orders} day={day} chooseDay={chooseDay}
+          inbox={id=>go(2,id)} openBoard={openBoard} refresh={()=>void request()}/>
+      </> : <>
       <div className="intro"><div><small>{baker?"Kitchen operations":"Winter menu · Home bakery"}</small>
         <h1>{["Order for your celebration","Track your order","Bakery inbox"][tab]}</h1></div>
         <a target="_blank" rel="noreferrer" href={baker?"/":"/#bakery"}>{baker?"Open customer view":"Open bakery in another tab"} ↗</a>
@@ -204,6 +217,7 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
             {baker && offered && <p>Waiting for customer acceptance.</p>}
             {baker && next[current.status] && <button className="primary" disabled={!actionable} onClick={()=>act("advance")}>{next[current.status]}</button>}
           </div>}
+          {baker && (review||offered) && <Evidence order={current}/>}
           {baker && plan && current.status!=="Declined" && <>
             <h3>{review||offered?"Proposed":"Reserved"} production plan · {current.trays} {current.trays===1?"tray":"trays"}</h3>
             <p>One baker, one oven and one rider · {formatDateIST(plan.due)} IST</p>
@@ -213,6 +227,7 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
           {!baker && review && <button className="primary" disabled={busy} onClick={()=>go(2,current.id)}>Review as baker <ArrowRight size={16}/></button>}
         </article>
       </div>}
+      </>}
       <footer>Shared demo · Active order views refresh every {integrated?5:2.5} seconds · No external messages or payments</footer>
     </main>
   </div>;

@@ -23,8 +23,8 @@ function getTodayDateIST(): string {
   return `${y}-${m}-${d}`;
 }
 
-export function App({passcode, setPasscode, initialDate, onBack}: {
-  passcode: string; setPasscode: (value:string)=>void; initialDate:string; onBack:()=>void;
+export function App({passcode, setPasscode, initialDate, backLabel, onBack}: {
+  passcode: string; setPasscode: (value:string)=>void; initialDate:string; backLabel:string; onBack:()=>void;
 }) {
   const [showPasscode, setShowPasscode] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string>(() => initialDate || getTomorrowDateIST());
@@ -227,7 +227,7 @@ export function App({passcode, setPasscode, initialDate, onBack}: {
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand-left">
-            <button className="btn-link" onClick={onBack}>← Bakery inbox</button>
+            <button className="btn-link" onClick={onBack}>← {backLabel}</button>
             <div className="wordmark-group">
               <BakeSlotMark size={30} />
               <span className="wordmark">BakeSlot</span>
