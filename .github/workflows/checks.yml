@@ -20,7 +20,7 @@ jobs:
           node-version: '22.18.0'
       - run: uv run --frozen --directory backend python -m pytest -q
       - run: npm ci --prefix frontend
-      - run: node --experimental-strip-types --test frontend/tests/kitchenMetrics.test.mjs
+      - run: node --experimental-strip-types --test frontend/tests/*.test.mjs
       - run: npm run build --prefix frontend
       - run: npm run emulator --prefix frontend
       - run: npm install --prefix frontend/node_modules/.qa --no-save playwright-core@1.66.1

@@ -14,17 +14,25 @@ uv run --directory backend python ../scripts/aws_demo.py --promises
 
 Open [the local kitchen](http://127.0.0.1:5309/). No imported history or external dispatch. Stop and restart to discard changes. Use an isolated date during rehearsal.
 
-1. Open **Start with a customer message**, try the office party example, read with rules and use the draft. Verify tomorrow at 18:00 IST. Add fictional name and address. Send to bakery.
+1. Under **Start with a customer message**, choose **Try Hinglish**, then **Create AI draft**. Review the suggested product, pieces, date and time before choosing **Use draft**. Verify tomorrow at 18:00 IST. Add fictional name and address. Send to bakery.
 2. Review as baker. Inspect the two trays, cooling and delivery trip, then confirm. The reservation commits conditionally. To demonstrate contention separately, use the practice date shown on the order screen at 18:00. That rider is already booked. Send an alternative and accept it in My orders.
 3. With the first order selected, open **Schedule & disruption recovery**. Choose Rider, 17:30 to 18:00. Preview and approve. A stale plan needs a new preview.
 4. In **My orders**, read the revised time and request a call. Leave it open for 20 seconds. In **Bakery inbox**, inspect the local alert log, open the ticket and mark follow-up complete after speaking through an existing channel. No calls are placed. Customers can also acknowledge without requesting help.
 5. Open **Winter lab** and run the [separate simulation](winter-lab.md). Explain the difference between late and unscheduled requests. Simulation approval changes no bookings.
 
+## On-device order assistant
+
+The [menu classifier](../frontend/src/orderModel.ts) fits a nearest-neighbour model to labelled menu phrases using character trigrams and four-grams with inverse document frequency weights. It asks for a selection when the best match is weak, ambiguous or outside the menu. Date, quantity and time parsing use rules. The classifier has no access to inventory or reservations. Review all fields, dietary requests and packaging notes. Mixed orders need separate requests.
+
+Try “Kal shaam 6 baje do dozen strawberry cupcakes chahiye”. Check for 24 berry cupcakes at 18:00 IST tomorrow. For a clarification example try “cupcakes tomorrow at 6 pm”.
+
+The AI preview works offline after page load. Sign-in, the separate rules button, submitting the form and booking decisions need a connection. No message is sent for AI preview. This is a narrow product classifier, not a general-purpose language model.
+
 ## Why the workflow is split
 
 ```mermaid
 flowchart TD
-    C[Customer] -->|Message| D[Rules or optional Bedrock extraction]
+    C[Customer] -->|Message| D[Browser AI or server rules]
     D -->|Editable draft| C
     C -->|Submit| W[Workflow Lambda]
     B[Baker] -->|Approve| W

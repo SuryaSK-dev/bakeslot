@@ -22,4 +22,7 @@
 .desk .actions,.desk .tabs{flex-wrap:wrap}
 .desk :focus-visible{outline:3px solid #b36918;outline-offset:3px}
 @media(max-width:640px){.desk .watch{padding:18px}.watch-numbers{justify-content:space-between;width:100%}.desk .watch h2{font-size:34px}.desk .actions button{flex:1 1 150px}.desk .tabs button{min-height:44px}}
-
+.assistant summary small{background:#174b40;color:#fff6dc;border-radius:12px;padding:6px 10px;white-space:nowrap}
+.desk .assistant .draft-hint{font-size:13px;color:#426059;margin:12px 0 0}
+.assistant .response .pair{margin:16px 0}
+@media(max-width:640px){.assistant summary{flex-wrap:wrap;gap:6px}.assistant .response .pair{grid-template-columns:1fr}.assistant .response input,.assistant .response select{width:100%;min-width:0}}

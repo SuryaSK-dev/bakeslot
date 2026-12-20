@@ -1,6 +1,6 @@
 # BakeSlot
 
-**Kitchen Watch** · [Run the office party walkthrough](docs/promise-operations.md) for customer message intake, kitchen monitoring and delivery follow-up. The hosted release uses Cognito and scheduled monitoring. Message extraction currently uses local rules because regional Bedrock model access was denied.
+**Kitchen Watch** · [Run the office party walkthrough](docs/promise-operations.md) for customer message intake, kitchen monitoring and delivery follow-up. The hosted release uses Cognito and scheduled monitoring. Create AI draft matches menu products in your browser using a small TF-IDF classifier. Quantity and IST delivery details use parsing rules. Bedrock remains disabled.
 
 **Can a bakery promise 6 PM on Christmas Eve?** Two cakes can fit in the oven and still compete for the same rider. BakeSlot works backwards from delivery, checks each kitchen step and helps the baker propose a time the customer can accept.
 
@@ -102,7 +102,7 @@ Open [Winter Lab](http://127.0.0.1:5297/#winter) or [Operations](http://127.0.0.
 
 ```powershell
 uv run --directory backend python -m pytest -q tests/test_winter.py
-node --experimental-strip-types --test frontend/tests/kitchenMetrics.test.mjs
+node --experimental-strip-types --test frontend/tests/kitchenMetrics.test.mjs frontend/tests/orderModel.test.mjs
 ```
 
 The [Winter Lab test](backend/tests/test_winter.py) checks resource overlap, step order, weather buffers and stale approvals. The [dashboard tests](frontend/tests/kitchenMetrics.test.mjs) cover downtime, closed shifts and delays across midnight. Browse the [full backend suite](backend/tests).

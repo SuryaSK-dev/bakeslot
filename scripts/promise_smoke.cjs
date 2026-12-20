@@ -8,8 +8,7 @@ const {chromium}=require('../frontend/node_modules/.qa/node_modules/playwright-c
  const check=async text=>{await page.getByText(text,{exact:false}).first().waitFor(); if(await page.evaluate(()=>document.documentElement.scrollWidth>390)) throw Error('Mobile overflow'); console.log(text)};
  try{
  await page.goto(origin);
- await page.getByText("Start with a customer message").click();
- await click("Try office party");await click("Read with rules");
+ await click("Try office party");await click("Create AI draft");
  await click("Use draft");
  await page.locator('[name=name]').fill("Ananya");
  await page.locator('[name=address]').fill("Office hall");

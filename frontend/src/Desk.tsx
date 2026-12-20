@@ -18,11 +18,7 @@ import { buildTimeOptions, formatDateIST, formatTimeIST, getTomorrowDateIST } fr
 type Plan = {due:string; reason:string; steps:{start:string; end:string; label:string; resource:string|null}[]};
 export type Order = {attention?:[string,string];followup?:string;evidence?:{reason:string;cooling:number;checks:{label:string;minutes:number;state:string}[]};rev?:number; version?:number; id:string; name:string; address:string; note:string; product:string; qty:number; trays:number;
   requested:string; total:number; status:string; plan:Plan|null; history:string[]};
-const menu = [
-  {name:"Cocoa cupcakes", price:95, capacity:12, detail:"Dark chocolate ganache"},
-  {name:"Berry cupcakes", price:110, capacity:12, detail:"Strawberry buttercream"},
-  {name:"Chocolate cake", price:950, capacity:1, detail:"1 kg · Chocolate truffle"},
-];
+import {menu} from "./orderModel";
 const tabs = ["Order", "My orders", "Bakery inbox","Operations","Winter lab"];
 const icons = [ShoppingBag, PackageCheck, ChefHat, LayoutDashboard, Snowflake];
 const owner = localStorage.getItem("desk-owner") || crypto.randomUUID();
@@ -196,6 +192,11 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
       {tab===0 && integrated && <Assistant token={passcode} apply={value=>{
         choose(menu.find(item=>item.name===value.product)!);quantity(value.qty);
         const fields=form.current?.elements;
+        if(fields && value.note){
+          const note=fields.namedItem("note") as HTMLInputElement;
+          if(!note.value)note.value=value.note;
+          else if(!note.value.includes(value.note))warn("Please add the eggless request to your existing instructions.");
+        }
         if(fields && value.due){
           const time=fields.namedItem("time") as HTMLSelectElement;
           if(Array.from(time.options).some(o=>o.value===value.due!.slice(11,16))){
