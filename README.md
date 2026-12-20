@@ -66,6 +66,24 @@ flowchart LR
 
 [Backend infrastructure](template.yaml) · [Workflow handler](backend/bakeslot/workflow_handler.py) · [Dashboard calculations](frontend/src/kitchenMetrics.ts)
 
+## Reliability and honest limits
+
+**Booking integrity.** Direct reservations use DynamoDB transactions, conditional writes and idempotency keys. Recovery approval checks order versions and [rejects stale plans with HTTP 409](backend/bakeslot/recovery_handler.py).
+
+An [earlier AWS test](https://github.com/SuryaSK-dev/bakeslot/blob/8bef8d51040cd02864f1ea74e13d2f38e080d91c/README.md#tested-not-just-claimed) sent 50 simultaneous requests for one slot. One booked, nine returned conflicts (409), one was throttled (429) and 39 returned temporary errors (503). The test found **zero overlapping bookings**. The report attributed the 503s to the account’s Lambda concurrency limit of 10. Most requests failed before reaching the booking logic, so this run gives limited evidence about throughput.
+
+**Tests.** All 161 [backend tests](backend/tests) passed under pytest, with Moto simulating AWS services. To repeat the suite from the repository root, run `uv run --directory backend python -m pytest -q`.
+
+**Limits**
+
+- Live bookings model one baker, one oven and one rider. Winter Lab simulates multiple resources.
+- Winter Lab uses deterministic scheduling and configurable scenarios. It uses no LLM, live weather feed or IoT data.
+- Access uses a shared demo passcode. The baker and customer views do not authenticate users separately.
+- BakeSlot does not process payments or send customer notifications.
+- Durations, prices and capacity are assumptions that have yet to be validated with real bakers.
+
+**Demo video:** [VIDEO LINK TO BE ADDED]
+
 ## Run locally
 
 Use PowerShell from the repository root with Node.js 22.18+ or 24+, npm, Python 3.12 and uv. The emulator uses Moto and an in-memory table.
