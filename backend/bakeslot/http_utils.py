@@ -25,8 +25,18 @@ def json_response(status_code: int, payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def verify_passcode(headers: dict[str, str]) -> dict[str, Any] | None:
+def verify_passcode(headers: dict[str, str], *, customer=False) -> dict[str, Any] | None:
     """Return a 401 response if X-Demo-Passcode is missing or invalid, else None."""
+    if os.getenv("IDENTITY_POOL"):
+        from .identity import identity
+        user = identity(headers)
+        if not user:
+            return json_response(401, {"message":"Sign in again."})
+        headers["verified-sub"] = user[0]
+        headers["verified-staff"] = "yes" if user[1] else "no"
+        if not customer and not user[1]:
+            return json_response(403, {"message":"Staff access required."})
+        return None
     expected_passcode = os.environ.get("DEMO_PASSCODE", "")
     provided_passcode = headers.get("x-demo-passcode", "")
     if not expected_passcode or not hmac.compare_digest(provided_passcode, expected_passcode):

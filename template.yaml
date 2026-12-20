@@ -8,10 +8,28 @@ Parameters:
     NoEcho: true
     MinLength: 6
     Description: Shared demo passcode checked in all Lambda handlers via X-Demo-Passcode
+  UseAccounts:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  MonitorEnabled:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  IntakeModel:
+    Type: String
+    Default: ''
+    AllowedPattern: '[a-zA-Z0-9.:-]*'
+    Description: Optional regional Bedrock foundation model ID supporting Converse
   AllowedOrigin:
     Type: String
     Default: '*'
     Description: CORS origin for the BakeSlot frontend
+
+Conditions:
+  Accounts: !Equals [!Ref UseAccounts, 'true']
+  Monitor: !Equals [!Ref MonitorEnabled, 'true']
+  UseModel: !Not [!Equals [!Ref IntakeModel, '']]
 
 Globals:
   Function:
@@ -20,9 +38,31 @@ Globals:
     MemorySize: 256
     Environment:
       Variables:
+        IDENTITY_POOL: !If [Accounts, !Ref KitchenUsers, '']
         DEMO_PASSCODE: !Ref DemoPasscode
 
 Resources:
+  KitchenUsers:
+    Type: AWS::Cognito::UserPool
+    Condition: Accounts
+    Properties:
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      UsernameAttributes: [email]
+      Schema:
+        - Name: staff
+          AttributeDataType: String
+          Mutable: true
+  KitchenClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: Accounts
+    Properties:
+      UserPoolId: !Ref KitchenUsers
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      WriteAttributes: [email]
+      ReadAttributes: [email, 'custom:staff']
   BakeSlotTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -63,6 +103,7 @@ Resources:
           - POST
           - OPTIONS
         AllowHeaders:
+          - Authorization
           - Content-Type
           - Idempotency-Key
           - X-Demo-Passcode
@@ -78,6 +119,13 @@ Resources:
         Variables:
           TABLE_NAME: !Ref BakeSlotTable
       Policies:
+        - !If
+          - Accounts
+          - Statement:
+              - Effect: Allow
+                Action: cognito-idp:AdminGetUser
+                Resource: !GetAtt KitchenUsers.Arn
+          - !Ref AWS::NoValue
         - Statement:
             - Effect: Allow
               Action:
@@ -101,15 +149,25 @@ Resources:
     Properties:
       CodeUri: backend/
       Handler: bakeslot.workflow_handler.lambda_handler
+      Timeout: 25
       Environment:
         Variables:
+          INTAKE_MODEL: !Ref IntakeModel
           TABLE_NAME: !Ref BakeSlotTable
       Policies:
+        - !If
+          - Accounts
+          - Statement:
+              - Effect: Allow
+                Action: cognito-idp:AdminGetUser
+                Resource: !GetAtt KitchenUsers.Arn
+          - !Ref AWS::NoValue
         - Statement:
             - Effect: Allow
               Action:
                 - dynamodb:GetItem
                 - dynamodb:BatchGetItem
+                - dynamodb:ConditionCheckItem
                 - dynamodb:Query
                 - dynamodb:PutItem
                 - dynamodb:UpdateItem
@@ -117,6 +175,13 @@ Resources:
             - Effect: Allow
               Action: dynamodb:Query
               Resource: !Sub '${BakeSlotTable.Arn}/index/GSI1'
+        - !If
+          - UseModel
+          - Statement:
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${IntakeModel}'
+          - !Ref AWS::NoValue
       Events:
         Desk:
           Type: HttpApi
@@ -141,6 +206,13 @@ Resources:
         Variables:
           TABLE_NAME: !Ref BakeSlotTable
       Policies:
+        - !If
+          - Accounts
+          - Statement:
+              - Effect: Allow
+                Action: cognito-idp:AdminGetUser
+                Resource: !GetAtt KitchenUsers.Arn
+          - !Ref AWS::NoValue
         - Statement:
             - Effect: Allow
               Action:
@@ -165,6 +237,13 @@ Resources:
         Variables:
           TABLE_NAME: !Ref BakeSlotTable
       Policies:
+        - !If
+          - Accounts
+          - Statement:
+              - Effect: Allow
+                Action: cognito-idp:AdminGetUser
+                Resource: !GetAtt KitchenUsers.Arn
+          - !Ref AWS::NoValue
         - Statement:
             - Effect: Allow
               Action:
@@ -197,6 +276,13 @@ Resources:
       CodeUri: backend/
       Handler: bakeslot.parser_handler.lambda_handler
       Policies:
+        - !If
+          - Accounts
+          - Statement:
+              - Effect: Allow
+                Action: cognito-idp:AdminGetUser
+                Resource: !GetAtt KitchenUsers.Arn
+          - !Ref AWS::NoValue
         - AWSLambdaBasicExecutionRole
       Events:
         PostParseOrder:
@@ -206,7 +292,91 @@ Resources:
             Path: /parse-order
             Method: POST
 
+  KitchenAlerts:
+    Type: AWS::SNS::Topic
+    Condition: Monitor
+  PromiseWatch:
+    Type: AWS::Serverless::Function
+    Condition: Monitor
+    Properties:
+      CodeUri: backend/
+      Handler: bakeslot.promise.handler
+      Timeout: 45
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref BakeSlotTable
+          TOPIC: !Ref KitchenAlerts
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:Query, dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+              Resource: !GetAtt BakeSlotTable.Arn
+            - Effect: Allow
+              Action: sns:Publish
+              Resource: !Ref KitchenAlerts
+  ReviewLoop:
+    Type: AWS::Serverless::StateMachine
+    Condition: Monitor
+    Properties:
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref PromiseWatch
+      Events:
+        Sweep:
+          Type: Schedule
+          Properties:
+            Schedule: rate(5 minutes)
+      Definition:
+        StartAt: Inspect
+        TimeoutSeconds: 240
+        States:
+          Inspect:
+            Type: Task
+            Resource: !GetAtt PromiseWatch.Arn
+            Parameters: {dispatch: false}
+            Next: NeedsReview
+          NeedsReview:
+            Type: Choice
+            Choices:
+              - Variable: $.open
+                NumericGreaterThan: 0
+                Next: AllowResponse
+            Default: Clear
+          AllowResponse:
+            Type: Wait
+            Seconds: 60
+            Next: Recheck
+          Recheck:
+            Type: Task
+            Resource: !GetAtt PromiseWatch.Arn
+            Parameters: {dispatch: true}
+            End: true
+          Clear:
+            Type: Succeed
+  ReviewFailures:
+    Type: AWS::CloudWatch::Alarm
+    Condition: Monitor
+    Properties:
+      Namespace: AWS/States
+      MetricName: ExecutionsFailed
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: StateMachineArn
+          Value: !Ref ReviewLoop
+      AlarmActions: [!Ref KitchenAlerts]
+
 Outputs:
+  SignInClient:
+    Condition: Accounts
+    Value: !Ref KitchenClient
+  StaffAlerts:
+    Condition: Monitor
+    Value: !Ref KitchenAlerts
   ApiEndpoint:
     Description: HTTP API endpoint URL
     Value: !Sub 'https://${BakeSlotHttpApi}.execute-api.${AWS::Region}.amazonaws.com'

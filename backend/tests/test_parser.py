@@ -919,7 +919,9 @@ class TestParseOrderHandlerAndIAM:
 
     def test_template_parser_has_no_dynamodb_access_or_table_env(self) -> None:
         template_path = Path(__file__).resolve().parents[2] / "template.yaml"
-        loader = yaml.SafeLoader
+        loader = type('TemplateLoader', (yaml.SafeLoader,), {})
+        for intrinsic in ('!Equals','!Not','!If'):
+            loader.add_constructor(intrinsic, lambda l, node: l.construct_sequence(node))
         for tag in ("!Ref", "!Sub", "!GetAtt"):
             loader.add_constructor(tag, lambda l, node: l.construct_scalar(node))
 
@@ -928,7 +930,10 @@ class TestParseOrderHandlerAndIAM:
 
         parser_fn = resources["ParserFunction"]["Properties"]
         assert parser_fn["Handler"] == "bakeslot.parser_handler.lambda_handler"
-        assert parser_fn["Policies"] == ["AWSLambdaBasicExecutionRole"]
+        role, logs = parser_fn["Policies"]
+        assert logs == "AWSLambdaBasicExecutionRole"
+        assert role == ["Accounts", {"Statement": [{"Effect": "Allow", "Action": "cognito-idp:AdminGetUser",
+                         "Resource": "KitchenUsers.Arn"}]}, "AWS::NoValue"]
         assert "Environment" not in parser_fn
         assert "TABLE_NAME" not in data["Globals"]["Function"]["Environment"]["Variables"]
 

@@ -1,6 +1,9 @@
 """Passcode-protected demo desk. The existing ORDER and DAY records own capacity."""
 import json
+from .promise import notice
+from .intake import draft
 import os
+import time
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from uuid import UUID
@@ -54,7 +57,8 @@ def hydrate(row, item):
     durations = StepDurations(**json.loads(item["durations"]["S"]))
     plan = _deserialize_plan(item["due"]["S"], json.loads(item["schedule"]["S"]), durations.cool)
     row["plan"] = describe(row, plan, durations, "Reserved")
-    if item.get("recovered", {}).get("BOOL"):
+    if item.get("recovered", {}).get("BOOL") and plan.due.isoformat() != row.get("offered", row["requested"]):
+        row["followup"] = row.get("answer", "pending") if row.get("answered_due") == plan.due.isoformat() else "pending"
         row["history"].append("Recovery approved · Updated delivery " + item["due"]["S"][:16].replace("T", " ") + " IST")
 
 
@@ -87,7 +91,23 @@ def run(client, table, data, now):
             check(row and row["status"] == data["status"] and row["rev"] == data["rev"], STALE)
             state = row["status"]
             changes = []
-            if action == "decline":
+            if action in ("ack", "call"):
+                check(not baker and row["owner"] == owner and state in STAGES[:-1])
+                saved = client.get_item(TableName=table, Key=order_key(uid), ConsistentRead=True)["Item"]
+                check(saved.get("recovered",{}).get("BOOL") and saved["status"]["S"]=="Confirmed", STALE)
+                check(int(saved["version"]["N"]) == data["version"] and saved["due"]["S"] == data["plan"]["due"], STALE)
+                check(row.get("answered_due") != saved["due"]["S"] and
+                      saved["due"]["S"] != row.get("offered",row["requested"]), STALE)
+                row.update(answer=action, answered_due=saved["due"]["S"])
+                changes.append({"ConditionCheck":dict(TableName=table,Key=order_key(uid),
+                    ConditionExpression="version = :v",ExpressionAttributeValues={":v":saved["version"]})})
+            elif action == "resolve":
+                check(baker and row.get("answer")=="call" and state in STAGES[:-1])
+                changes.append({"ConditionCheck":dict(TableName=table,Key=order_key(uid),
+                    ConditionExpression="version = :v AND due = :d",
+                    ExpressionAttributeValues={":v":{"N":str(int(data["version"]))},":d":{"S":row["answered_due"]}})})
+                row["answer"]="resolved"
+            elif action == "decline":
                 check((state == "Review" and baker) or
                       (state == "Time offered" and not baker and row["owner"] == owner))
                 row["status"] = "Declined"
@@ -117,7 +137,8 @@ def run(client, table, data, now):
                 }})
             else:
                 raise ValueError("Unknown action")
-            row["history"].append(row["status"])
+            row["history"].append({"ack":"Customer acknowledged the new time","call":"Customer requested a call",
+                                   "resolve":"Baker confirmed follow-up"}.get(action,row["status"]))
             row["rev"] += 1
             changes.append(write_row(table, row, row["rev"]-1))
             client.transact_write_items(TransactItems=changes)
@@ -131,8 +152,16 @@ def run(client, table, data, now):
     ids = list(confirmed)
     for start in range(0, len(ids), 100):
         keys = [order_key(uid) for uid in ids[start:start+100]]
-        result = client.batch_get_item(RequestItems={table: {"Keys": keys, "ConsistentRead": True}})
-        orders = result["Responses"][table]
+        pending = {table: {"Keys": keys, "ConsistentRead": True}}
+        orders = []
+        for attempt in range(4):
+            if attempt:
+                time.sleep(0.04 * 2**(attempt-1))
+            result = client.batch_get_item(RequestItems=pending)
+            orders.extend(result["Responses"].get(table, []))
+            pending = result.get("UnprocessedKeys")
+            if not pending:
+                break
         check(len(orders) == len(keys), STALE)
         for item in orders:
             hydrate(confirmed[item["order_id"]["S"]], item)
@@ -147,24 +176,35 @@ def run(client, table, data, now):
             row["plan"] = plan
             if baker:
                 row["evidence"] = evidence
+        if baker and (issue := notice(row,now)):
+            row["attention"] = issue
         row.pop("owner")
     return sorted(rows, key=lambda r: r["created"], reverse=True)
 
 
 def lambda_handler(event, context=None, *, client=None, now_fn=None):
     global _client
-    auth = verify_passcode(lower_headers(event))
+    headers = lower_headers(event)
+    auth = verify_passcode(headers, customer=True)
     if auth:
         return auth
     winter = event.get("routeKey") == "POST /winter" or event.get("rawPath") == "/winter"
     data, error = parse_json_body(event, 24000 if winter else 4096)
     if error:
         return error
+    if os.getenv("IDENTITY_POOL"):
+        if not winter and data.get("action")=="session":
+            return json_response(200,{"staff":headers["verified-staff"]=="yes"})
+        data["owner"] = headers["verified-sub"]
+        if headers["verified-staff"] != "yes" and (winter or data.get("view")=="baker"):
+            return json_response(403, {"message":"Staff access required."})
     if client is None:
         if _client is None:
             _client = boto3.client("dynamodb")
         client = _client
     try:
+        if not winter and data.get("action") == "draft":
+            return json_response(200,draft(data,now_fn() if now_fn else datetime.now(IST)))
         if winter:
             from winter import cloud_run
             response = json_response(200, cloud_run(client, os.environ["TABLE_NAME"], data))

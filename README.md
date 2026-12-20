@@ -1,12 +1,14 @@
 # BakeSlot
 
+**Kitchen Watch** · [Run the office party walkthrough](docs/promise-operations.md) for customer message intake, kitchen monitoring and delivery follow-up. The hosted release uses Cognito and scheduled monitoring. Message extraction currently uses local rules because regional Bedrock model access was denied.
+
 **Can a bakery promise 6 PM on Christmas Eve?** Two cakes can fit in the oven and still compete for the same rider. BakeSlot works backwards from delivery, checks each kitchen step and helps the baker propose a time the customer can accept.
 
 **Winter Hacks 2026 · WeMakeDevs × AWS** &nbsp; | &nbsp; [@SuryaSK-dev](https://github.com/SuryaSK-dev)
 
 [Open Winter Lab](https://bakeslot.amplify.app/#winter) · [Customer orders](https://bakeslot.amplify.app/) · [Bakery inbox](https://bakeslot.amplify.app/#bakery) · [Operations](https://bakeslot.amplify.app/#operations)
 
-The hosted demo requires a shared passcode. For a private walkthrough, [run locally](#run-locally) with fictional details.
+The hosted app requires an invited account. Use a staff account for the bakery and Winter Lab. For a private walkthrough, [run locally](#run-locally) with fictional details.
 
 ## Try the Christmas Eve rush
 
@@ -72,13 +74,13 @@ flowchart LR
 
 An [earlier AWS test](https://github.com/SuryaSK-dev/bakeslot/blob/8bef8d51040cd02864f1ea74e13d2f38e080d91c/README.md#tested-not-just-claimed) sent 50 simultaneous requests for one slot. One booked, nine returned conflicts (409), one was throttled (429) and 39 returned temporary errors (503). The test found **zero overlapping bookings**. The report attributed the 503s to the account’s Lambda concurrency limit of 10. Most requests failed before reaching the booking logic, so this run gives limited evidence about throughput.
 
-**Tests.** All 161 [backend tests](backend/tests) passed under pytest, with Moto simulating AWS services. To repeat the suite from the repository root, run `uv run --directory backend python -m pytest -q`.
+**Tests.** All 167 [backend tests](backend/tests) passed under pytest, with Moto simulating AWS services. To repeat the suite from the repository root, run `uv run --directory backend python -m pytest -q`.
 
 **Limits**
 
 - Live bookings model one baker, one oven and one rider. Winter Lab simulates multiple resources.
 - Winter Lab uses deterministic scheduling and configurable scenarios. It uses no LLM, live weather feed or IoT data.
-- Access uses a shared demo passcode. The baker and customer views do not authenticate users separately.
+- Hosted staff access requires an administrator-assigned role. The emulator and stacks configured without accounts use shared demonstration access.
 - BakeSlot does not process payments or send customer notifications.
 - Durations, prices and capacity are assumptions that have yet to be validated with real bakers.
 
@@ -107,7 +109,7 @@ The [Winter Lab test](backend/tests/test_winter.py) checks resource overlap, ste
 
 ## API
 
-All routes need the `X-Demo-Passcode` header.
+Hosted requests use a Cognito bearer access token. Only the desk supports customer access. Demo-mode stacks use the `X-Demo-Passcode` header.
 
 | Route | Purpose |
 | --- | --- |

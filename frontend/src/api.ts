@@ -37,7 +37,9 @@ export async function requestJson<T>(
 ): Promise<{ status: number; data: T }> {
   const url = `${getBaseUrl()}${path}`;
   const headers = new Headers(init.headers);
-  headers.set("X-Demo-Passcode", passcode);
+  if (import.meta.env.MODE !== "emulator" && import.meta.env.VITE_COGNITO_CLIENT)
+    headers.set("Authorization", "Bearer " + passcode);
+  else headers.set("X-Demo-Passcode", passcode);
   if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }

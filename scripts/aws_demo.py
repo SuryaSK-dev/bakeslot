@@ -3,6 +3,8 @@ import os
 import json
 import secrets
 import sys
+import time
+from datetime import datetime
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qsl
@@ -22,6 +24,22 @@ ROUTES = {
     "/disruptions": recovery_handler,
     "/desk": workflow_handler,
 }
+
+
+class PreviewServer(HTTPServer):
+    """Use the serving thread so local sweeps cannot race Moto writes."""
+    next_check = 0
+
+    def service_actions(self):
+        from bakeslot.promise import sweep
+        from bakeslot.models import IST
+        if time.monotonic() >= self.next_check:
+            self.next_check = time.monotonic() + 15
+            clock = datetime.now(IST)
+            self.review["watch"] = sweep(self.ddb, os.environ["TABLE_NAME"], clock,
+                                         lambda reason: self.review["alerts"].insert(0, reason))
+            self.review["alerts"] = self.review["alerts"][:5]
+            self.review["checked"] = clock.strftime("%H:%M:%S")
 
 
 class Gateway(SimpleHTTPRequestHandler):
@@ -93,14 +111,21 @@ def serve():
     template = yaml.load((ROOT / "template.yaml").read_text(encoding="utf8"), Loader=yaml.BaseLoader)
     client.create_table(TableName=os.environ["TABLE_NAME"], **template["Resources"]["BakeSlotTable"]["Properties"])
     from winter import WinterService
-    winter = "--winter" in sys.argv
+    preview = "--promises" in sys.argv
+    winter = "--winter" in sys.argv or preview
     review = "--review" in sys.argv or winter
-    with HTTPServer(("127.0.0.1", 5297 if winter else 5295 if review else 5294), Gateway) as server:
+    server_class = PreviewServer if preview else HTTPServer
+    if preview:
+        os.environ.pop("IDENTITY_POOL",None)
+        os.environ.pop("INTAKE_MODEL",None)
+    with server_class(("127.0.0.1", (5310 if "--fresh" in sys.argv else 5309) if preview else 5297 if winter else 5295 if review else 5294), Gateway) as server:
         server.winter = WinterService()
         server.review = {}
         if review:
             from review_data import populate
-            server.review = populate(client)
+            server.review = populate(client, history=not preview)
+        if preview:
+            server.review["alerts"] = []
         server.ddb = client
         server.serve_forever()
 

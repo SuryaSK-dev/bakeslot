@@ -720,7 +720,9 @@ class TestDisruptionsAndApproval:
 def test_template_has_cors_get_routes_and_least_privilege_iam() -> None:
     template_path = Path(__file__).resolve().parents[2] / "template.yaml"
     # Parse YAML ignoring SAM intrinsic tags like !Ref / !Sub / !GetAtt.
-    loader = yaml.SafeLoader
+    loader = type('TemplateLoader', (yaml.SafeLoader,), {})
+    for intrinsic in ('!Equals','!Not','!If'):
+        loader.add_constructor(intrinsic, lambda l, node: l.construct_sequence(node))
     for tag in ("!Ref", "!Sub", "!GetAtt"):
         loader.add_constructor(tag, lambda l, node: l.construct_scalar(node))
 
@@ -731,10 +733,10 @@ def test_template_has_cors_get_routes_and_least_privilege_iam() -> None:
     assert "GET" in cors["AllowMethods"]
     assert "POST" in cors["AllowMethods"]
 
-    schedule_actions = resources["ScheduleFunction"]["Properties"]["Policies"][0]["Statement"][0]["Action"]
+    schedule_actions = resources["ScheduleFunction"]["Properties"]["Policies"][1]["Statement"][0]["Action"]
     assert schedule_actions == ["dynamodb:Query"]
 
-    orders_actions = resources["OrdersFunction"]["Properties"]["Policies"][0]["Statement"][0]["Action"]
+    orders_actions = resources["OrdersFunction"]["Properties"]["Policies"][1]["Statement"][0]["Action"]
     assert set(orders_actions) == {
         "dynamodb:GetItem",
         "dynamodb:Query",
@@ -742,7 +744,7 @@ def test_template_has_cors_get_routes_and_least_privilege_iam() -> None:
         "dynamodb:ConditionCheckItem",
     }
 
-    recovery_actions = resources["RecoveryFunction"]["Properties"]["Policies"][0]["Statement"][0]["Action"]
+    recovery_actions = resources["RecoveryFunction"]["Properties"]["Policies"][1]["Statement"][0]["Action"]
     assert set(recovery_actions) == {
         "dynamodb:GetItem",
         "dynamodb:Query",

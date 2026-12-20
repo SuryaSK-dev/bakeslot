@@ -1,0 +1,90 @@
+import {useState} from "react";
+import {BellRing, CircleCheck, Clock3, MessageSquareText, ArrowUpRight, ShieldCheck} from "lucide-react";
+import {requestJson} from "./api";
+import type {Order} from "./Desk";
+import "./promise.css";
+
+export const accounts = import.meta.env.MODE !== "emulator" && !!import.meta.env.VITE_COGNITO_CLIENT;
+export async function login(email:string,password:string,newPassword:string) {
+  const region=import.meta.env.VITE_COGNITO_REGION;
+  if(!region) throw Error("Account region is missing.");
+  const response=await fetch("https://cognito-idp."+region+".amazonaws.com/",{
+    method:"POST",headers:{"Content-Type":"application/x-amz-json-1.1","X-Amz-Target":"AWSCognitoIdentityProviderService.InitiateAuth"},
+    body:JSON.stringify({AuthFlow:"USER_PASSWORD_AUTH",ClientId:import.meta.env.VITE_COGNITO_CLIENT,
+      AuthParameters:{USERNAME:email.trim(),PASSWORD:password}})
+  });
+  let result=await response.json();
+  if(result.ChallengeName==="NEW_PASSWORD_REQUIRED"){
+    if(!newPassword) throw Error("Enter a new password below to complete your invitation.");
+    const change=await fetch("https://cognito-idp."+region+".amazonaws.com/",{
+      method:"POST",headers:{"Content-Type":"application/x-amz-json-1.1","X-Amz-Target":"AWSCognitoIdentityProviderService.RespondToAuthChallenge"},
+      body:JSON.stringify({ClientId:import.meta.env.VITE_COGNITO_CLIENT,ChallengeName:result.ChallengeName,
+        Session:result.Session,ChallengeResponses:{USERNAME:result.ChallengeParameters?.USER_ID_FOR_SRP || email.trim(),NEW_PASSWORD:newPassword}})
+    });
+    result=await change.json();
+    if(!result.AuthenticationResult?.AccessToken) throw Error("Could not set the new password. Check the invitation and password requirements.");
+  }
+  if(!result.AuthenticationResult?.AccessToken) throw Error("Check your email and password or request a new invitation.");
+  return result.AuthenticationResult.AccessToken as string;
+}
+
+export function Watch({orders,pick,recover}:{orders:Order[];pick:(id:string)=>void;recover:(day:string)=>void}){
+  const alerts=orders.filter(o=>o.attention);
+  const open=orders.filter(o=>!["Delivered","Declined","Unfulfillable"].includes(o.status));
+  const first=alerts[0] || open[0];
+  return <section className="watch">
+    <div className="watch-title"><div><small><BellRing size={15}/> Kitchen watch · IST</small>
+      <h2>{alerts.length ? alerts.length+" need attention":"All caught up"}</h2>
+      <p>Based on recorded milestones and customer replies. Confirm progress with your team.</p></div>
+      <div className="watch-numbers"><span><b>{open.length}</b>Active</span><span><b>{orders.filter(o=>o.status==="Review").length}</b>For review</span>
+      <span><b>{orders.filter(o=>o.followup==="call"&&o.status!=="Delivered").length}</b>Callbacks</span></div></div>
+    {alerts.map(o=><button className="exception" key={o.id} onClick={()=>pick(o.id)}>
+      <Clock3 size={19}/><span><strong>{o.name} · {o.attention?.[0]}</strong>{o.attention?.[1]}</span><ArrowUpRight size={18}/></button>)}
+    {first&&<button className="plan-link" onClick={()=>recover((first.plan?.due||first.requested).slice(0,10))}>Review schedule &amp; outages · {(first.plan?.due||first.requested).slice(0,10)} <ArrowUpRight size={16}/></button>}
+  </section>
+}
+
+export function Followup({order,baker,act,disabled}:{order:Order;baker:boolean;act:(s:string)=>void;disabled:boolean}){
+  const state=order.followup;
+  if(!state || order.status==="Delivered")return null;
+  return <section className="response" aria-live="polite">
+    <small><CircleCheck size={16}/> Delivery update</small>
+    <h3>{state==="pending"?"Time revised · "+order.plan?.due.slice(0,16).replace("T"," · ")+" IST":
+        state==="call"?"Customer requested a call":state==="resolved"?"Follow-up completed":"New time acknowledged"}</h3>
+    {state==="pending"&&(baker?<p>Waiting for a reply in My orders.</p>:<>
+      <p>Your booking has changed. Acknowledging confirms you saw this update. Asking for help keeps your slot.</p>
+      <div className="actions"><button className="primary" disabled={disabled} onClick={()=>act("ack")}>I’ve seen the change</button>
+      <button disabled={disabled} onClick={()=>act("call")}>Request a call</button></div></>)}
+    {state==="call"&&<><p>Use your existing contact channel. BakeSlot does not place calls.</p>
+      {baker&&<button disabled={disabled} onClick={()=>act("resolve")}>Mark follow-up complete</button>}</>}
+  </section>
+}
+
+type Draft={product:string;qty:number;due:string|null;engine:string};
+export function Assistant({token,apply}:{token:string;apply:(value:Draft)=>void}){
+  const [text,set]=useState("");
+  const [result,show]=useState<Draft>();
+  const [error,warn]=useState("");
+  const [busy,wait]=useState(false);
+  async function extract(ai=false){
+    wait(true);warn("");show(undefined);
+    try {
+      const response=await requestJson<Draft>("/desk",token,{method:"POST",body:JSON.stringify({action:"draft",text,ai})});
+      show(response.data);
+    }catch(e){warn(e instanceof Error?e.message:"Could not read the request.");}
+    finally{wait(false);}
+  }
+  return <details className="assistant"><summary><MessageSquareText size={19}/> Start with a customer message</summary>
+    <p>Use one product. Leave out private details. Review dates, quantities and special instructions yourself.</p>
+    <textarea aria-label="Customer message" value={text} maxLength={500} disabled={busy}
+      onChange={e=>{set(e.target.value);show(undefined);}} placeholder="24 cocoa cupcakes tomorrow at 6 pm"/>
+    <div className="actions"><button type="button" disabled={busy} onClick={()=>{set("24 cocoa cupcakes tomorrow at 6 pm");show(undefined);}}>Try office party</button>
+      <button type="button" disabled={!text.trim()||busy} onClick={()=>extract()}>Read with rules</button>
+      {import.meta.env.MODE!=="emulator"&&import.meta.env.VITE_BEDROCK==="true"&&<button type="button" disabled={!text.trim()||busy} onClick={()=>extract(true)}>Send to Bedrock</button>}</div>
+    {error&&<p role="alert">{error}</p>}
+    {busy&&<p role="status">Reading request…</p>}
+    {result&&<div className="response"><small><ShieldCheck size={16}/> {result.engine} · Preview only</small>
+      <h3>{result.qty} × {result.product}</h3><p>{result.due?"Detected "+result.due.slice(0,16).replace("T"," · ")+" IST. ":""}Check date and time below before sending.</p>
+      <button type="button" className="primary" onClick={()=>apply(result)}>Use draft</button></div>}
+  </details>
+}

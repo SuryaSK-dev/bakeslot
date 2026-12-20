@@ -1,3 +1,5 @@
+import {Practice} from "./Practice";
+import {accounts,login,Assistant,Watch,Followup} from "./Promise";
 import { Evidence, Operations } from "./Operations";
 import { LayoutDashboard, Snowflake } from "lucide-react";
 import { Winter } from "./Winter";
@@ -14,7 +16,7 @@ import { BakeSlotMark } from "./components/BakeSlotMark";
 import { buildTimeOptions, formatDateIST, formatTimeIST, getTomorrowDateIST } from "./utils";
 
 type Plan = {due:string; reason:string; steps:{start:string; end:string; label:string; resource:string|null}[]};
-export type Order = {evidence?:{reason:string;cooling:number;checks:{label:string;minutes:number;state:string}[]};rev?:number; version?:number; id:string; name:string; address:string; note:string; product:string; qty:number; trays:number;
+export type Order = {attention?:[string,string];followup?:string;evidence?:{reason:string;cooling:number;checks:{label:string;minutes:number;state:string}[]};rev?:number; version?:number; id:string; name:string; address:string; note:string; product:string; qty:number; trays:number;
   requested:string; total:number; status:string; plan:Plan|null; history:string[]};
 const menu = [
   {name:"Cocoa cupcakes", price:95, capacity:12, detail:"Dark chocolate ganache"},
@@ -32,6 +34,10 @@ const next:Record<string,string> = {"Confirmed":"Start production","In productio
 export function Desk({integrated=false}:{integrated?:boolean}) {
   const emulator = import.meta.env.MODE === "emulator";
   const [passcode, setPasscode] = useState(emulator ? "Local" : "");
+  const [staff,setStaff]=useState(!accounts);
+  const [replacement,replacePassword]=useState("");
+  const [email,setEmail]=useState("");
+  const form=useRef<HTMLFormElement>(null);
   const [board, showBoard] = useState(false);
   const [boardDate, setBoardDate] = useState("");
   const [draft, setDraft] = useState("");
@@ -55,7 +61,7 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
   const [busy, lock] = useState(false);
   const [error, warn] = useState("");
   const [connected, online] = useState(false);
-  const key = useRef(crypto.randomUUID());
+  const key = useRef(sessionStorage.getItem("pending-request")||crypto.randomUUID());
   const serial = useRef(0);
   const baker = tab >= 2;
   const current = orders.find(o=>o.id===selected) || orders[0];
@@ -92,8 +98,16 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
       if(version!==serial.current) return;
       online(true);
       setOrders(result);
+      if(action==="list" && !baker && result.some(o=>o.id===key.current)){
+        const recovered=key.current;
+        sessionStorage.removeItem("pending-request");
+        key.current=crypto.randomUUID();
+        go(1,recovered);
+        setOrders(result);
+      }
       if(action==="submit"){
         const id = key.current;
+        sessionStorage.removeItem("pending-request");
         key.current=crypto.randomUUID();
         go(1,id);
         setOrders(result);
@@ -101,7 +115,7 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
     } catch (err) {
       if(version!==serial.current) return;
       if(err instanceof ApiError && err.status===401) {
-        setPasscode(""); setOrders([]); warn("Check the demo passcode and try again.");
+        setPasscode(""); setOrders([]); warn(accounts?"Session expired. Sign in again.":"Check the demo passcode and try again.");
       } else if(err instanceof ApiError && err.status) {
         warn(err.message);
         online(err.status===409);
@@ -126,22 +140,37 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
   const offered = current?.status==="Time offered";
   const changed = plan && current.requested!==plan.due;
   const actionable = !busy && connected;
-  if(board) return <App passcode={passcode} setPasscode={setPasscode} initialDate={boardDate}
+  if(board && !locked && staff) return <App passcode={passcode} setPasscode={setPasscode} initialDate={boardDate}
     backLabel={tab===3?"Operations":"Bakery inbox"} onBack={()=>{showBoard(false);go(tab===3?3:2,selected);}}/>;
   if(locked) return <div className="desk"><main><div className="intro"><div className="logo"><BakeSlotMark/> BakeSlot</div></div>
-    <form className="paper" onSubmit={e=>{e.preventDefault();warn("");setPasscode(draft.trim());setDraft("");}}>
-      <h2>Open the demo kitchen</h2><p>Order for a celebration, review bulk requests or recover from a disruption. Use fictional details in this shared demo.</p>
-      <label>Demo passcode<input type="password" required value={draft} onChange={e=>setDraft(e.target.value)} autoComplete="off"/></label>
-      {error && <p role="alert">{error}</p>}<button className="primary">Open kitchen</button>
+    <form className="paper" onSubmit={async e=>{
+        e.preventDefault();warn("");
+        if(!accounts){setPasscode(draft.trim());setDraft("");return;}
+        lock(true);
+        try{
+          const token=await login(email,draft,replacement);
+          const {data}=await requestJson<{staff:boolean}>("/desk",token,{method:"POST",body:JSON.stringify({action:"session"})});
+          setStaff(data.staff);
+          if(!data.staff){showBoard(false);go(0);}
+          setPasscode(token);
+        }catch(e){warn(e instanceof Error?e.message:"Sign-in failed.");}
+        finally{lock(false);setDraft("");replacePassword("");}
+      }}>
+      <h2>{accounts?"Sign in to your kitchen":"Open the demo kitchen"}</h2>{accounts?<label>Email<input type="email" value={email} required onChange={e=>setEmail(e.target.value)}/></label>:<p>Order for a celebration, review bulk requests or recover from a disruption. Use fictional details in this shared demo.</p>}
+      <label>{accounts?"Password":"Demo passcode"}<input type="password" required value={draft} onChange={e=>setDraft(e.target.value)} autoComplete="off"/></label>
+      {accounts&&<details><summary>First sign-in with an invitation?</summary>
+        <p>Enter your temporary password above and choose a new one below. Use at least 12 characters with uppercase, lowercase, a number and a symbol.</p>
+        <label>New password<input type="password" minLength={12} value={replacement} onChange={e=>replacePassword(e.target.value)} autoComplete="new-password"/></label></details>}
+      {error && <p role="alert">{error}</p>}<button disabled={busy} className="primary">Open kitchen</button>
     </form></main></div>;
   return <div className="desk">
     <header><nav>
       <div className="logo"><BakeSlotMark size={36}/>BakeSlot</div>
-      <div className="tabs">{tabs.slice(0,integrated?5:3).map((title,i)=>{
+      <div className="tabs">{tabs.slice(0,integrated?(staff?5:2):3).map((title,i)=>{
         const Icon=icons[i];
         return <button key={title} aria-pressed={tab===i} disabled={busy} onClick={()=>go(i)}><Icon size={17}/>{title}</button>;
       })}</div>
-      <small className="local">{integrated?(emulator?"AWS emulator":"AWS demo"):"SQLite demo"} · IST</small>
+      {accounts?<button onClick={()=>location.reload()}>Sign out</button>:<small className="local">{integrated?(emulator?"AWS emulator":"AWS demo"):"SQLite demo"} · IST</small>}
     </nav></header>
     <main>
       {tab===4 ? <Winter passcode={passcode} onUnauthorized={()=>{setPasscode('');warn('Check the demo passcode.');}}/> : tab===3 ? <>
@@ -152,17 +181,34 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
       </> : <>
       <div className="intro"><div><small>{baker?"Kitchen operations":"Winter menu · Home bakery"}</small>
         <h1>{["Order for your celebration","Track your order","Bakery inbox"][tab]}</h1></div>
-        <a target="_blank" rel="noreferrer" href={baker?"/":"/#bakery"}>{baker?"Open customer view":"Open bakery in another tab"} ↗</a>
+        {staff&&<a target="_blank" rel="noreferrer" href={baker?"/":"/#bakery"}>{baker?"Open customer view":"Open bakery in another tab"} ↗</a>}
       </div>
-      {integrated && <div className="actions" style={{marginBottom:16}}>
+      {integrated && staff && <div className="actions" style={{marginBottom:16}}>
         <button disabled={busy} onClick={()=>openBoard(current?.plan?.due.slice(0,10) || current?.requested.slice(0,10) || date)}>Schedule &amp; disruption recovery</button>
-        {!emulator && <button disabled={busy} onClick={()=>{setPasscode("");setOrders([]);warn("");}}>Lock demo</button>}
+        {!emulator && !accounts && <button disabled={busy} onClick={()=>{setPasscode("");setOrders([]);warn("");}}>Lock demo</button>}
       </div>}
       {!connected && <p role="status">Waiting for the kitchen. <button onClick={()=>void request()}>Reconnect</button></p>}
       {error && <p role="alert">{error}</p>}
-      {tab===0 ? <form className="layout" onSubmit={e=>{
+      {emulator && (tab===0||tab===2) && <Practice baker={baker}/>}
+      {tab===2 && integrated && connected && <Watch orders={orders} recover={openBoard} pick={id=>{
+        select(id);requestAnimationFrame(()=>document.getElementById("ticket")?.scrollIntoView({block:"start"}));
+      }}/>}
+      {tab===0 && integrated && <Assistant token={passcode} apply={value=>{
+        choose(menu.find(item=>item.name===value.product)!);quantity(value.qty);
+        const fields=form.current?.elements;
+        if(fields && value.due){
+          const time=fields.namedItem("time") as HTMLSelectElement;
+          if(Array.from(time.options).some(o=>o.value===value.due!.slice(11,16))){
+            time.value=value.due.slice(11,16);
+            (fields.namedItem("date") as HTMLInputElement).value=value.due.slice(0,10);
+          }
+        }
+        form.current?.scrollIntoView({block:"start"});
+      }}/>}
+      {tab===0 ? <form ref={form} className="layout" onSubmit={e=>{
         e.preventDefault();
         const data=Object.fromEntries(new FormData(e.currentTarget));
+        sessionStorage.setItem("pending-request",key.current);
         void request("submit",{...data,id:key.current,qty,product:product.name,due:data.date+"T"+data.time});
       }}>
         <div className="paper">
@@ -200,10 +246,11 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
           </button>)}
           {!baker && <button className="primary" disabled={busy} onClick={()=>go(0)}>Place another request</button>}
         </aside>
-        <article className="paper" aria-live="polite">
+        <article id="ticket" className="paper" aria-live="polite">
           <small>{baker?current.name:"Order for "+current.name} · {current.status}</small>
           <h2>{current.qty} × {current.product} · {money(current.total)}</h2>
           <p>Requested for {when(current.requested)} · {current.address}</p>
+          <Followup order={current} baker={baker} act={act} disabled={!actionable}/>
           {current.note && <p>“{current.note}”</p>}
           {current.status==="Unfulfillable"?<h3>Delivery disrupted. Please contact the bakery to arrange another time.</h3>:current.status==="Declined"?<h3>Request closed. No time reserved.</h3>:
           <div className="decision">
@@ -225,11 +272,11 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
             {plan.steps.map(s=><div key={s.label} className="line step"><span>{s.label}</span><small>{s.resource||"Rest"}</small><span>{s.start.slice(11,16)} – {s.end.slice(11,16)}</span></div>)}</>}
           <h3>Order history</h3>
           {current.history.map((event,i)=><p className="event" key={i}><Check size={16}/>{event}</p>)}
-          {!baker && review && <button className="primary" disabled={busy} onClick={()=>go(2,current.id)}>Review as baker <ArrowRight size={16}/></button>}
+          {staff && !baker && review && <button className="primary" disabled={busy} onClick={()=>go(2,current.id)}>Review as baker <ArrowRight size={16}/></button>}
         </article>
       </div>}
       </>}
-      {tab!==4 && <footer>Shared demo · Active order views refresh every {integrated?5:2.5} seconds · No external messages or payments</footer>}
+      {tab!==4 && <footer>{accounts?"Account session":"Shared demo"} · Active order views refresh every {integrated?5:2.5} seconds · No automatic calls or payments</footer>}
     </main>
   </div>;
 }

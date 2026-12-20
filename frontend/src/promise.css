@@ -1,0 +1,25 @@
+.desk .watch,.desk .assistant,.desk .response{border-radius:20px;margin:0 0 22px;padding:24px;overflow-wrap:anywhere}
+.desk .watch{background:radial-gradient(ellipse at right top,#326755,#123b32 70%);color:#fffaf1}
+.watch-title,.watch-numbers,.assistant summary,.watch small,.response small{display:flex;align-items:center;gap:12px}
+.watch-title{justify-content:space-between;flex-wrap:wrap}
+.watch-title small{color:#ffdb99}
+.desk .watch h2{color:inherit;font-size:42px;margin:12px 0 4px}
+.desk .watch p{color:#d7e7dc;font-size:14px;max-width:54ch;margin:4px 0 12px}
+.watch-numbers{gap:22px;margin:0 10px 12px 0}
+.watch-numbers span{display:grid;gap:4px;font-size:12px;color:#e6f0e9}
+.watch-numbers b{font:38px var(--font-display);color:#ffe1ad}
+.desk .watch .exception,.desk .watch .plan-link{background:#ffffff0b;border:1px solid #ffffff38;color:white;width:100%;margin-top:9px;font-size:14px;text-align:left}
+.desk .watch button:hover{background:#ffffff22}
+.exception span{flex:1;display:grid;gap:5px}
+.exception strong{color:#ffe1ad}
+.desk .assistant,.desk .response{background:#eef5ef;border:1px solid #d1e2d7;padding:18px}
+.assistant summary{cursor:pointer;font-weight:500}
+.assistant summary:after{content:'+';margin-left:auto;font-size:20px}
+.assistant[open] summary:after{content:'−'}
+.assistant textarea{width:100%;border-radius:12px;border:1px solid #aebfb5;font:inherit;padding:12px;min-height:80px;margin-bottom:8px;color:#193f35}
+.desk .response{margin:16px 0;background:#fff4dc;border-color:#ebd5ae}
+.desk .response h3{margin:12px 0}
+.desk .actions,.desk .tabs{flex-wrap:wrap}
+.desk :focus-visible{outline:3px solid #b36918;outline-offset:3px}
+@media(max-width:640px){.desk .watch{padding:18px}.watch-numbers{justify-content:space-between;width:100%}.desk .watch h2{font-size:34px}.desk .actions button{flex:1 1 150px}.desk .tabs button{min-height:44px}}
+

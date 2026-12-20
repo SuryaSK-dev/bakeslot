@@ -46,10 +46,10 @@ def export_days(days):
     print("Anonymized order and slot records:", len(rows))
 
 
-def populate(client):
+def populate(client, *, history=True):
     from bakeslot.workflow_handler import run
     table = "local-bakeslot"
-    snapshot = json.loads(SNAPSHOT.read_text(encoding="utf8")) if SNAPSHOT.exists() else {"days":[], "rows":[]}
+    snapshot = json.loads(SNAPSHOT.read_text(encoding="utf8")) if history and SNAPSHOT.exists() else {"days":[], "rows":[]}
     for item in snapshot["rows"]:
         client.put_item(TableName=table, Item=item)
     now = datetime.now(timezone(timedelta(hours=5,minutes=30)))
