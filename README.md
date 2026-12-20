@@ -1,18 +1,41 @@
 # BakeSlot
 
-**Kitchen Watch** · [Run the office party walkthrough](docs/promise-operations.md) for customer message intake, kitchen monitoring and delivery follow-up. The hosted release uses Cognito and scheduled monitoring. Create AI draft matches menu products in your browser using a small TF-IDF classifier. Quantity and IST delivery details use parsing rules. Bedrock remains disabled.
-
-**Can a bakery promise 6 PM on Christmas Eve?** Two cakes can fit in the oven and still compete for the same rider. BakeSlot works backwards from delivery, checks each kitchen step and helps the baker propose a time the customer can accept.
+**Can a bakery promise 6 PM on Christmas Eve?** Two orders can fit in the oven and still compete for the same rider. BakeSlot works backwards from delivery, checks each kitchen step and helps the baker propose a time the customer can accept.
 
 **Winter Hacks 2026 · WeMakeDevs × AWS** &nbsp; | &nbsp; [@SuryaSK-dev](https://github.com/SuryaSK-dev)
 
-[Open Winter Lab](https://bakeslot.amplify.app/#winter) · [Customer orders](https://bakeslot.amplify.app/) · [Bakery inbox](https://bakeslot.amplify.app/#bakery) · [Operations](https://bakeslot.amplify.app/#operations)
+[**Watch the demo on YouTube (2:43)**](https://youtu.be/zgSyRSGmpQk) · [Open BakeSlot on AWS Amplify](https://bakeslot.amplify.app/) · [Run the demo locally](docs/promise-operations.md#rehearse-locally)
 
-The hosted app requires an invited account. Use a staff account for the bakery and Winter Lab. For a private walkthrough, [run locally](#run-locally) with fictional details.
+## First visit to BakeSlot
+
+**No invitation?** Watch the video above or [try both roles locally](docs/promise-operations.md#rehearse-locally) with fictional orders. The local demo needs no AWS account. For hosted access, ask the bakery administrator privately for a customer or staff invitation. The hosted app uses Amazon Cognito and has no public sign-up.
+
+### Sign in on AWS Amplify
+
+1. Open [BakeSlot](https://bakeslot.amplify.app/). Enter the email address that received the invitation. Put the temporary password from that email in **Password**.
+2. Expand **First sign-in with an invitation?** and enter a **New password** with at least 12 characters, including uppercase and lowercase letters, a number and a symbol.
+3. Select **Open kitchen**. On later visits, use your email and new password with the invitation section closed.
+
+Customers see **Order** and **My orders**. Staff also see [Bakery inbox](https://bakeslot.amplify.app/#bakery), [Operations](https://bakeslot.amplify.app/#operations) and [Winter lab](https://bakeslot.amplify.app/#winter). Use the tabs in the app to stay signed in. One staff account can demonstrate both roles.
+
+### Try an office party order for 6 PM
+
+Ananya needs 24 cupcakes for her team. The bakery has one baker, one oven and one rider. Can it deliver on time if the rider becomes unavailable?
+
+> **The hosted kitchen saves orders and can email staff.** Use fictional details and an agreed test date with no other bookings. To explore without changing bookings, stop at the draft, use [Winter Lab](#try-the-christmas-eve-rush) as staff, or run the local demo.
+
+1. **Customer — draft the order.** In **Order**, select **Try office party** → **Create AI draft**. Check for 24 cocoa cupcakes at 18:00 IST. Choose your future test date, then select **Use draft**. Nothing has been sent yet.
+2. **Customer — send it.** Enter `Ananya Demo` and `Office Hall, Demo Street` as the customer and delivery address. Select **Send to bakery**. In **My orders**, look for *Received by the bakery. Waiting for review.* A request does not reserve a slot.
+3. **Baker — check capacity.** In **Bakery inbox**, select Ananya’s request. If you placed it with a staff account, you can also choose **Review as baker** from **My orders**. Check the two trays and the rider’s trip. Select **Confirm booking** if 18:00 fits. If the kitchen proposes another time, choose **Send alternative**. The customer can then select **Accept new time** in **My orders**.
+4. **Baker — preview an outage.** In **Operations**, select the delivery date to see the workload. Return to **Bakery inbox**, select the confirmed order and open **Schedule & disruption recovery**. For an 18:00 delivery, choose **Rider** and set the outage to **17:30–18:00**. For a different delivery time, use the trip shown in the reserved plan. Select **Preview recovery plan** and compare the original and proposed times.
+5. **Baker — review before applying.** The preview leaves bookings unchanged. Only select **Approve recovery plan** if the change affects just your test order and you intend to reschedule it.
+6. **Customer — respond to a revised time.** Return to **Bakery inbox** from the schedule. In the customer’s **My orders**, select **I’ve seen the change** or **Request a call**. A callback request appears in **Bakery inbox**. BakeSlot does not place a call. After following up, staff can select **Mark follow-up complete**.
+
+**Optional challenge after step 3.** Request another dozen cupcakes for the same date and time before simulating the outage. Check the rider conflict in **Bakery inbox** and see which alternative the kitchen offers. [Follow the full booking walkthrough](WORKFLOW.md).
 
 ## Try the Christmas Eve rush
 
-1. In **Rush simulator**, select Generated demand with 50 requests, seed 24, three bakers, two ovens and three riders. Choose **Run comparison**.
+1. Open **Winter lab** → **Rush simulator**. Set **Workload** to **Generated requests**. Choose 50 requests, seed 24, three bakers, two ovens and three riders. Select **Run comparison**.
 2. Compare **Tray sharing** with **Arrival order** and **Deadline first**. Check how many requests get their original time and how many have no slot.
 3. Open **Kitchen twin**. Play the clock, select an oven and choose **Simulate outage**.
 4. In **Recovery**, try **Dense fog**. Compare plans by promises kept, orders served and delay. Review who needs a call before approving a plan.
@@ -29,19 +52,6 @@ For the generated workload above on 24 December 2026, tray sharing scheduled **f
 | Tray sharing | 46 | 31 | 15 | 4 | 1,800 | 1,185 |
 
 Oven use sums busy minutes across both ovens. Unscheduled requests contribute no delay minutes. These figures describe one simulation. [Reproduce the comparison offline](docs/winter-lab.md).
-
-## Follow a customer order
-
-For the [office party walkthrough](WORKFLOW.md), request 24 cupcakes at 18:00, then request another dozen for the same time. Watch the decision move between two views.
-
-| View | What to check |
-| --- | --- |
-| Customer | Submit a bulk request, review an alternative time and follow progress in My orders. |
-| Bakery inbox | Inspect the step-by-step capacity checks, approve a feasible request or offer another time. |
-| Operations | Review booked capacity, downtime and orders needing attention for the selected day. |
-| Disruption recovery | Preview an unavailable baker, oven or rider. Check delivery changes and follow-ups before approving. |
-
-The booking desk models one baker, one oven and one rider. Winter Lab explores multiple resources with simulated weather and a replay clock. The English and Hinglish [message parser](backend/bakeslot/parser.py) uses rules to extract fields. A person confirms the order.
 
 ## Architecture
 
@@ -61,6 +71,8 @@ flowchart LR
     R -->|Guarded approval| D
 ```
 
+- **Order intake** · **Create AI draft** matches menu items in the browser with a [TF-IDF classifier](frontend/src/orderModel.ts). Parsing rules extract quantity and delivery details. The separate [rules parser](backend/bakeslot/parser.py) supports English and Hinglish. Bedrock remains disabled.
+- **Kitchen Watch** · [Scheduled monitoring](docs/promise-operations.md) rechecks unresolved issues before notifying bakery staff.
 - **Scheduling** · The [scheduler](backend/bakeslot/scheduler.py) works in 15-minute intervals. Cooling takes time without tying up the oven. See the [Christmas Eve timeline](ARCHITECTURE.md).
 - **Reservations** · The [direct booking path](backend/bakeslot/reservations.py) writes the order, retry key and slot claims in one conditional transaction.
 - **Recovery** · The [recovery handler](backend/bakeslot/recovery_handler.py) checks for changes before applying a plan. A stale proposal must be refreshed.
@@ -83,8 +95,6 @@ An [earlier AWS test](https://github.com/SuryaSK-dev/bakeslot/blob/8bef8d51040cd
 - Hosted staff access requires an administrator-assigned role. The emulator and stacks configured without accounts use shared demonstration access.
 - BakeSlot does not process payments or send customer notifications.
 - Durations, prices and capacity are assumptions that have yet to be validated with real bakers.
-
-**Demo video:** [VIDEO LINK TO BE ADDED]
 
 ## Run locally
 
