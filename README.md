@@ -1,8 +1,22 @@
 # BakeSlot
 
-**Festive Promise Kitchen: a delivery-time promise engine for home bakers.**
+**Can I still promise 6 pm on Christmas Eve?**
 
-During festivals a home baker takes more orders than one oven, one baker and one rider can handle. Taking "yes, 6 PM" over WhatsApp leads to double bookings, missed promises and angry customers. BakeSlot only confirms a delivery time if every step (prep, bake, cool, decorate, ride) has a free slot, and when something breaks (oven fails, rider is unavailable) it proposes a recovery plan the baker approves with one tap.
+Two WhatsApp messages arrive for the same Christmas Eve delivery. There is room in the oven for both cakes, but only one rider. BakeSlot checks the whole journey before a home baker or small bakery commits to a time. If equipment fails, it shows which deliveries can stay on time and which customers need a call.
+
+**Try the integrated workflow.** Open customer ordering beside the bakery inbox. Book 24 cupcakes for 18:00. In Schedule & disruption recovery, preview a rider outage from 17:30 to 18:00 and approve. Check My orders for the revised time. See the [demo and release guide](WORKFLOW.md).
+
+### Run the AWS handlers locally
+
+From the repository root with Node, uv and Python 3.12 installed, run the following commands in PowerShell. The emulator binds only to loopback and uses a temporary in-memory DynamoDB table.
+
+```powershell
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run emulator
+uv run --directory backend python ../scripts/aws_demo.py
+```
+
+Open [ordering](http://127.0.0.1:5294/) and the [bakery inbox](http://127.0.0.1:5294/#bakery). Use fictional details. The hosted demo requires the shared passcode. The emulator supplies a temporary credential internally.
 
 Built for **Winter Hacks (WeMakeDevs x AWS, Bharat Builds)**, 17 to 20 Dec 2026.
 
@@ -27,22 +41,25 @@ A baker has one oven, one baker and one rider. A chocolate cake needs prep, 45 m
 
 ```mermaid
 flowchart LR
-    B[Baker on phone or laptop] --> A[AWS Amplify<br/>React + Vite site]
-    A -->|HTTPS + passcode header| G[API Gateway<br/>HTTP API]
+    A[AWS Amplify] -->|Static files| B[React app on phone or laptop]
+    B -->|HTTPS + passcode header| G[API Gateway<br/>HTTP API]
+    B -->|Static files only| C[Service worker cache]
+    G --> W[Workflow Lambda /desk]
+    W -->|Requests, reservations and progress| D
     G --> O[Lambda: Orders<br/>POST /orders]
     G --> S[Lambda: Schedule<br/>GET /schedule]
     G --> R[Lambda: Recovery<br/>POST /disruptions<br/>POST /disruptions/id/approve]
     G --> P[Lambda: Parser<br/>POST /parse-order]
-    O --> D[(DynamoDB<br/>single table)]
-    S --> D
-    R --> D
+    O -->|Conditional transaction| D[(DynamoDB<br/>single table)]
+    S -->|Day index and slot query| D
+    R -->|Proposal then guarded approval| D
 ```
 
 | AWS service | Used for |
 | --- | --- |
 | Amplify | Hosting the web app |
 | API Gateway (HTTP API) | Public API with throttling and CORS |
-| Lambda (Python 3.12) | Orders, schedule, recovery and parser functions, each with least-privilege IAM |
+| Lambda (Python 3.12) | Workflow, orders, schedule, recovery and parser functions, each with least-privilege IAM |
 | DynamoDB | Orders, slot claims, idempotency keys and recovery plans |
 | CloudFormation / SAM | The whole backend as code (`template.yaml`) |
 
@@ -77,6 +94,7 @@ All routes need the `X-Demo-Passcode` header.
 
 | Route | Purpose |
 | --- | --- |
+| `POST /desk` | List, submit, approve, offer, accept, decline and advance customer requests |
 | `POST /orders` | Reserve an order. Needs `Idempotency-Key`. Returns 201, 400, 401, 409 (with `next_slot`), 422 or 503 |
 | `GET /schedule?date=YYYY-MM-DD` | Orders and occupied slots for a day |
 | `POST /disruptions` | Propose a recovery plan (changes nothing) |
@@ -85,7 +103,7 @@ All routes need the `X-Demo-Passcode` header.
 
 ## Tested, not just claimed
 
-- **151 automated tests** (scheduler, reservations, recovery, parser, IAM and CORS checks).
+- **159 automated tests** (scheduler, reservations, recovery, parser, IAM and CORS checks).
 - **Concurrency test on real AWS** (`scripts/load_test.py`): 50 simultaneous requests for the same delivery time gave **exactly one confirmed order, zero overlapping bookings** in DynamoDB. The other responses were 9 refusals (409), 1 throttle (429) and 39 temporary errors (503). The 503s come from this new AWS account's Lambda concurrency limit of 10, so most requests were rejected before reaching the booking logic. A quota increase was requested and declined for now.
 - **Bugs found by review and fixed with tests first**, for example an outage during a ride or decoration that wrongly reported "still on schedule", and a parser that read "6:30 pm ... 2 kg" as 2 PM.
 
@@ -97,7 +115,7 @@ sam build
 sam deploy --guided        # choose a passcode of 6+ characters
 
 # tests
-cd backend && uv run pytest
+(cd backend && uv run pytest)
 
 # frontend
 cd frontend
@@ -105,14 +123,22 @@ cp .env.example .env.local   # set VITE_API_URL to the ApiEndpoint output
 npm install && npm run dev
 ```
 
+## Install on your phone
+
+Open the production build over HTTPS. On iPhone, use Safari → Share → Add to Home Screen. On Android, open the Chrome menu and choose Install app or Add to Home screen. Open the icon and enter the demo passcode for live data. The static shell can reopen offline after caching. Live orders, parsing and recovery require a connection.
+
+For local checks, run `npm run build` then `npm run preview` from `frontend`. The build generates the service worker in `dist`. Publish the entire directory together.
+
 ## Assumptions and limits
 
-- One baker, one oven, one rider and one cake per order. Durations and working hours are assumptions in code, not measured from a real kitchen.
+- One baker, one oven and one rider. The desk supports six trays per request. The original /orders route still books one cake. Durations and working hours are assumptions in code, not measured from a real kitchen.
 - The passcode is a shared demo passcode, not production authentication. A real version would use per-baker sign-in.
 - The message reader handles common English and Hinglish patterns; it deliberately asks instead of guessing, and it is not a general language model.
 - API Gateway throttling is set to 10 requests per second (burst 20) to keep the demo within free-tier limits.
 
 ## AI tools used
+
+- **Codex (OpenAI)** helped build the mobile experience, scheduler example, architecture guide and verification checks.
 
 - **Claude** (Anthropic): planning, code review, test design and adversarial testing.
 - **Antigravity** (Google): code generation for the backend, tests and web app, reviewed and corrected as described above.

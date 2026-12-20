@@ -22,6 +22,7 @@ from bakeslot.models import (
     Resource,
     ScheduledOrder,
     SchedulePlan,
+    StepDurations,
     StepName,
     TimeBlock,
     iter_slots,
@@ -120,7 +121,7 @@ def _slot_sk(resource: Resource, slot_dt: datetime) -> str:
     return f"{resource.value}#{to_ist(slot_dt).strftime('%H%M')}"
 
 
-def _deserialize_plan(due_iso: str, schedule_map: dict[str, dict[str, str]]) -> SchedulePlan:
+def _deserialize_plan(due_iso: str, schedule_map: dict[str, dict[str, str]], cool: int = 60) -> SchedulePlan:
     def make_block(step: StepName) -> TimeBlock:
         raw = schedule_map[step.value]
         return TimeBlock(
@@ -136,6 +137,7 @@ def _deserialize_plan(due_iso: str, schedule_map: dict[str, dict[str, str]]) -> 
         bake=make_block(StepName.BAKE),
         decorate=make_block(StepName.DECORATE),
         ride=make_block(StepName.RIDE),
+        cool_minutes=cool,
     )
 
 
@@ -164,7 +166,8 @@ def _load_orders_and_outages(
             order_id = item["order_id"]["S"]
             schedule_map = json.loads(item["schedule"]["S"])
             due_dt = to_ist(datetime.fromisoformat(item["due"]["S"]))
-            plan = _deserialize_plan(item["due"]["S"], schedule_map)
+            durations = StepDurations(**json.loads(item.get("durations", {}).get("S", "{}")))
+            plan = _deserialize_plan(item["due"]["S"], schedule_map, durations.cool)
             orders.append(
                 ScheduledOrder(
                     order_id=order_id,
@@ -172,6 +175,7 @@ def _load_orders_and_outages(
                     plan=plan,
                     product=item["product"]["S"],
                     status=OrderStatus(status_val),
+                    durations=durations,
                 )
             )
             versions[order_id] = int(item["version"]["N"])
@@ -407,7 +411,7 @@ def _build_approval_transact_items(
                         "Key": {"PK": {"S": f"ORDER#{order_id}"}, "SK": {"S": "META"}},
                         "UpdateExpression": (
                             "SET #s = :status, version = :next_v, due = :due, "
-                            "schedule = :sched, GSI1PK = :gsi1pk"
+                            "schedule = :sched, GSI1PK = :gsi1pk, recovered = :recovered"
                         ),
                         "ConditionExpression": "version = :expected_v",
                         "ExpressionAttributeNames": {"#s": "status"},
@@ -418,6 +422,7 @@ def _build_approval_transact_items(
                             ":due": {"S": new_due_iso},
                             ":sched": {"S": json.dumps(change["new_schedule"])},
                             ":gsi1pk": {"S": new_day_pk},
+                            ":recovered": {"BOOL": True},
                         },
                     }
                 }

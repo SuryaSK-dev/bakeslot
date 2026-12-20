@@ -1,3 +1,4 @@
+import { AlertTriangle, ArrowRight } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ApiError, approveDisruption, createDisruption } from "../api";
 import type { DisruptionPlan, Resource, ScheduleOrder } from "../types";
@@ -16,10 +17,25 @@ interface DisruptionPanelProps {
   selectedDate: string;
   passcode: string;
   orders: ScheduleOrder[];
-  onPlanApproved: () => void;
+  onPreviewChange: (plan: DisruptionPlan | null) => void;
+  onPlanApproved: (approvedPlan: DisruptionPlan) => void;
+  onNotify: (message: string) => void;
 }
 
-export function DisruptionPanel({ selectedDate, passcode, orders, onPlanApproved }: DisruptionPanelProps) {
+const RESOURCE_OPTIONS: Array<{ value: Resource; label: string }> = [
+  { value: "BAKER", label: "Baker" },
+  { value: "OVEN", label: "Oven" },
+  { value: "RIDER", label: "Rider" },
+];
+
+export function DisruptionPanel({
+  selectedDate,
+  passcode,
+  orders,
+  onPreviewChange,
+  onPlanApproved,
+  onNotify,
+}: DisruptionPanelProps) {
   const startOptions = useMemo(() => buildTimeOptions(6, 20), []);
   const endOptions = useMemo(() => buildTimeOptions(6, 21).filter((t) => t > "06:00"), []);
 
@@ -37,7 +53,8 @@ export function DisruptionPanel({ selectedDate, passcode, orders, onPlanApproved
     setPlan(null);
     setError(null);
     setStaleWarning(null);
-  }, [selectedDate]);
+    onPreviewChange(null);
+  }, [selectedDate, resource, startTime, endTime, passcode, onPreviewChange]);
 
   const productByOrder = useMemo(() => {
     const map = new Map<string, string>();
@@ -49,7 +66,7 @@ export function DisruptionPanel({ selectedDate, passcode, orders, onPlanApproved
 
   async function runDisruptionProposal() {
     if (!passcode.trim()) {
-      setError("Enter the demo passcode above before reporting a disruption.");
+      setError("Enter the demo passcode in the top bar before reporting a disruption.");
       return;
     }
     if (endTime <= startTime) {
@@ -57,6 +74,8 @@ export function DisruptionPanel({ selectedDate, passcode, orders, onPlanApproved
       return;
     }
 
+    setPlan(null);
+    onPreviewChange(null);
     setPlanning(true);
     setError(null);
     setStaleWarning(null);
@@ -71,9 +90,14 @@ export function DisruptionPanel({ selectedDate, passcode, orders, onPlanApproved
         passcode,
       );
       setPlan(created);
+      onPreviewChange(created);
     } catch (err) {
       if (err instanceof ApiError) {
-        setError(err.message);
+        setError(
+          err.status === 401
+            ? "That demo passcode didn’t match — check the passcode box above and try again."
+            : err.message,
+        );
       } else {
         setError("Failed to generate recovery plan.");
       }
@@ -90,7 +114,7 @@ export function DisruptionPanel({ selectedDate, passcode, orders, onPlanApproved
   async function handleApprove() {
     if (!plan) return;
     if (!passcode.trim()) {
-      setError("Enter the demo passcode above before approving.");
+      setError("Enter the demo passcode in the top bar before approving.");
       return;
     }
 
@@ -101,15 +125,22 @@ export function DisruptionPanel({ selectedDate, passcode, orders, onPlanApproved
     try {
       const approved = await approveDisruption(plan.plan_id, passcode);
       setPlan(approved);
-      onPlanApproved();
+      onPreviewChange(null);
+      onPlanApproved(approved);
+      onNotify("Recovery plan applied");
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setStaleWarning(
-          "This recovery plan became stale (the schedule changed or a step time passed). Nothing was modified — recalculate a fresh plan.",
+          "This recovery plan became stale (schedule changed or a step time passed). Nothing was modified — recalculate a fresh plan.",
         );
-        onPlanApproved();
+        onPreviewChange(null);
+        onPlanApproved(plan);
       } else if (err instanceof ApiError) {
-        setError(err.message);
+        setError(
+          err.status === 401
+            ? "That demo passcode didn’t match — check the passcode box above and try again."
+            : err.message,
+        );
       } else {
         setError("Failed to approve recovery plan.");
       }
@@ -119,28 +150,43 @@ export function DisruptionPanel({ selectedDate, passcode, orders, onPlanApproved
   }
 
   return (
-    <section className="card">
-      <div className="card-header">
+    <section className="panel-card" aria-labelledby="disruption-heading">
+      <div className="panel-head">
         <div>
           <p className="eyebrow">Emergency Recovery</p>
-          <h2>Report a Disruption</h2>
+          <h2 id="disruption-heading" className="panel-title">
+            Disruption desk
+          </h2>
         </div>
-        <span className="badge-date">For {selectedDate}</span>
+        <span className="meta-pill tabular">{selectedDate}</span>
       </div>
 
-      <form className="form-stack" onSubmit={handlePropose}>
-        <div className="field-row-3">
-          <label className="field">
-            <span>Resource</span>
-            <select value={resource} onChange={(e) => setResource(e.target.value as Resource)}>
-              <option value="OVEN">Oven</option>
-              <option value="BAKER">Baker</option>
-              <option value="RIDER">Rider</option>
-            </select>
-          </label>
+      <form onSubmit={handlePropose}>
+        <fieldset disabled={planning || approving} className="form-stack" style={{border:0,padding:0,minWidth:0}}>
+          <legend>Outage window</legend>
+        <div className="field">
+          <span className="field-label" id="disruption-resource-label">
+            Unavailable resource
+          </span>
+          <div className="segmented" role="radiogroup" aria-labelledby="disruption-resource-label">
+            {RESOURCE_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                role="radio"
+                aria-checked={resource === opt.value}
+                className="seg-btn"
+                onClick={() => setResource(opt.value)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
+        <div className="field-grid-2">
           <label className="field">
-            <span>Outage Start</span>
+            <span className="field-label">Outage start</span>
             <select value={startTime} onChange={(e) => setStartTime(e.target.value)}>
               {startOptions.map((t) => (
                 <option key={t} value={t}>
@@ -151,7 +197,7 @@ export function DisruptionPanel({ selectedDate, passcode, orders, onPlanApproved
           </label>
 
           <label className="field">
-            <span>Outage End</span>
+            <span className="field-label">Outage end</span>
             <select value={endTime} onChange={(e) => setEndTime(e.target.value)}>
               {endOptions.map((t) => (
                 <option key={t} value={t}>
@@ -162,22 +208,23 @@ export function DisruptionPanel({ selectedDate, passcode, orders, onPlanApproved
           </label>
         </div>
 
-        <button type="submit" className="btn btn-accent" disabled={planning}>
-          {planning ? "Calculating recovery plan..." : "Preview Recovery Plan"}
+        <button type="submit" className="btn btn-secondary" disabled={planning}>
+          {planning ? "Calculating plan..." : "Preview recovery plan"}
         </button>
+        </fieldset>
       </form>
 
       {error && (
-        <div className="alert alert-error" role="alert">
+        <div className="notice notice-err" role="alert">
           <span>{error}</span>
         </div>
       )}
 
       {staleWarning && (
-        <div className="alert alert-warn" role="alert">
-          <div>
+        <div className="notice notice-warn" role="alert">
+          <div className="notice-copy">
             <strong>Stale plan (409)</strong>
-            <p className="alert-detail">{staleWarning}</p>
+            <span>{staleWarning}</span>
           </div>
           <button
             type="button"
@@ -191,94 +238,123 @@ export function DisruptionPanel({ selectedDate, passcode, orders, onPlanApproved
       )}
 
       {plan && (
-        <div className="plan-box">
-          <div className="plan-summary">
+        <div className="form-stack">
+          <hr className="hairline-rule" />
+
+          <div className="comparison-top">
             <div>
-              <strong>
-                {plan.outage.resource} outage ({formatTimeIST(plan.outage.start)}–
-                {formatTimeIST(plan.outage.end)})
+              <strong className="tabular">
+                {plan.outage.resource} · {formatTimeIST(plan.outage.start)} –{" "}
+                {formatTimeIST(plan.outage.end)}
               </strong>
               <p className="muted-note">
-                {plan.changes.length} affected order{plan.changes.length === 1 ? "" : "s"} ·{" "}
-                {plan.unaffected_order_ids.length} unaffected
+                {plan.changes.length} affected · {plan.unaffected_order_ids.length} unaffected
               </p>
             </div>
-            <span className={`pill pill-${plan.status.toLowerCase()}`}>{plan.status}</span>
+            <span
+              className={`meta-pill ${
+                plan.status === "Approved" ? "meta-pill-ok" : "meta-pill-warn"
+              }`}
+            >
+              {plan.status}
+            </span>
           </div>
 
           {!plan.can_apply && (
-            <div className="alert alert-error" role="alert">
-              <div>
+            <div className="notice notice-err" role="alert">
+              <AlertTriangle size={16} strokeWidth={1.5} aria-hidden="true" />
+              <div className="notice-copy">
                 <strong>Cannot apply atomically</strong>
-                <p className="alert-detail">
+                <span>
                   {plan.can_apply_reason ??
-                    "This plan exceeds DynamoDB's 100-item transaction limit and cannot be applied in one transaction."}
-                </p>
+                    "This plan exceeds DynamoDB's 100-item transaction limit."}
+                </span>
               </div>
             </div>
           )}
 
           {plan.changes.length === 0 ? (
             <p className="muted-note">
-              No existing orders are affected. Approving will block the free {plan.outage.resource.toLowerCase()}{" "}
-              slots for this window.
+              No existing orders are affected. Approving will block the free{" "}
+              {plan.outage.resource.toLowerCase()} slots in this window.
             </p>
           ) : (
-            <ul className="stack-list">
+            <div className="comparison-list">
               {plan.changes.map((change) => {
                 const product = productByOrder.get(change.order_id) ?? "cake";
-                const customerMsg = buildCustomerRecoveryMessage(change, product, plan.outage.resource);
+                const customerMsg = buildCustomerRecoveryMessage(
+                  change,
+                  product,
+                  plan.outage.resource,
+                );
+                const pillClass =
+                  change.outcome === "KEPT_PROMISE"
+                    ? "meta-pill-ok"
+                    : change.outcome === "RESCHEDULED"
+                      ? "meta-pill-warn"
+                      : "meta-pill-err";
+
                 return (
-                  <li key={change.order_id} className="change-card">
-                    <div className="order-item-top">
+                  <div key={change.order_id} className="comparison-entry">
+                    <div className="comparison-top">
                       <strong>{formatProductName(product)}</strong>
-                      <span className={`pill pill-${change.outcome.toLowerCase()}`}>
+                      <span className={`meta-pill ${pillClass}`}>
                         {change.outcome.replace("_", " ")}
                       </span>
                     </div>
 
-                    <div className="before-after">
+                    <div className="comparison-times">
                       <div>
-                        <span className="ba-label">Before</span>
-                        <div>
-                          Due {formatDateIST(change.promised_due)} {formatTimeIST(change.promised_due)}
+                        <div className="eyebrow">Before</div>
+                        <div className="tabular">
+                          {formatDateIST(change.promised_due)} ·{" "}
+                          {formatTimeIST(change.promised_due)}
                         </div>
-                        <div className="tiny-hours">
+                        <div className="muted-note tabular">
                           Bake {formatTimeIST(change.old_schedule.bake.start)}–
                           {formatTimeIST(change.old_schedule.bake.end)}
                         </div>
                       </div>
-                      <div className="ba-arrow" aria-hidden="true">
-                        →
-                      </div>
+
+                      <ArrowRight
+                        size={16}
+                        strokeWidth={1.5}
+                        className="arrow-muted"
+                        aria-hidden="true"
+                      />
+
                       <div>
-                        <span className="ba-label">After</span>
+                        <div className="eyebrow">After</div>
                         {change.new_due && change.new_schedule ? (
                           <>
-                            <div>
-                              Due {formatDateIST(change.new_due)} {formatTimeIST(change.new_due)}
+                            <div className="tabular">
+                              {formatDateIST(change.new_due)} · {formatTimeIST(change.new_due)}
                             </div>
-                            <div className="tiny-hours">
+                            <div className="muted-note tabular">
                               Bake {formatTimeIST(change.new_schedule.bake.start)}–
                               {formatTimeIST(change.new_schedule.bake.end)}
                             </div>
                           </>
                         ) : (
-                          <div className="unfulfillable-text">
-                            Unfulfillable{change.reason ? ` (${reasonLabel(change.reason)})` : ""}
+                          <div className="text-err">
+                            Unfulfillable
+                            {change.reason ? ` (${reasonLabel(change.reason)})` : ""}
                           </div>
                         )}
                       </div>
                     </div>
 
-                    <div className="message-box">
+                    <div className="quote-copy-row">
                       <p>{customerMsg}</p>
-                      <CopyButton text={customerMsg} />
+                      <CopyButton
+                        text={customerMsg}
+                        onCopied={() => onNotify("Customer update copied")}
+                      />
                     </div>
-                  </li>
+                  </div>
                 );
               })}
-            </ul>
+            </div>
           )}
 
           {plan.status === "Proposed" && (
@@ -288,7 +364,7 @@ export function DisruptionPanel({ selectedDate, passcode, orders, onPlanApproved
               disabled={!plan.can_apply || approving}
               onClick={() => void handleApprove()}
             >
-              {approving ? "Applying changes atomically..." : "Approve Recovery Plan"}
+              {approving ? "Applying atomically..." : "Approve recovery plan"}
             </button>
           )}
         </div>

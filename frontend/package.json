@@ -4,11 +4,16 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "emulator": "tsc -b && vite build --mode emulator --outDir dist-emulator",
+    "workflow": "tsc -b && vite build --config vite.workflow.ts",
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node shell.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/instrument-serif": "^5.3.1",
+    "@fontsource/inter": "^5.3.2",
+    "lucide-react": "^1.94.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

@@ -1,3 +1,4 @@
+import { AlertCircle, CheckCircle2, ChevronDown, MessageSquareText } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ApiError, createOrder, parseOrderMessage } from "../api";
 import type {
@@ -22,7 +23,8 @@ interface OrderFormPanelProps {
   selectedDate: string;
   passcode: string;
   onDateChange: (newDate: string) => void;
-  onOrderReserved: (dueDate: string) => void;
+  onOrderReserved: (dueDate: string, orderId: string) => void;
+  onNotify: (message: string) => void;
 }
 
 function snapDown15(hhmm: string): string {
@@ -37,9 +39,11 @@ export function OrderFormPanel({
   passcode,
   onDateChange,
   onOrderReserved,
+  onNotify,
 }: OrderFormPanelProps) {
   const timeOptions = useMemo(() => buildTimeOptions(9, 21).filter((t) => t >= "09:30"), []);
 
+  const [readerOpen, setReaderOpen] = useState(true);
   const [messageText, setMessageText] = useState("");
   const [parsing, setParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
@@ -77,19 +81,17 @@ export function OrderFormPanel({
       next.delete(field);
       return next;
     });
-    if (field === "time") {
-      setTimeHint(null);
-    }
+    if (field === "time") setTimeHint(null);
   }
 
   async function handleParseMessage(event: FormEvent) {
     event.preventDefault();
     if (!passcode.trim()) {
-      setParseError("Enter the demo passcode above before parsing a message.");
+      setParseError("Enter the demo passcode in the top bar before parsing.");
       return;
     }
     if (!messageText.trim()) {
-      setParseError("Paste a customer message to parse.");
+      setParseError("Paste a customer message to read.");
       return;
     }
 
@@ -131,12 +133,8 @@ export function OrderFormPanel({
           setTimeHint(`Parsed time (${rawHHMM} IST) is outside delivery hours (09:30-21:00)`);
         }
       } else {
-        if (nextMissing.has("date")) {
-          setOrderDate("");
-        }
-        if (nextMissing.has("time")) {
-          setDueTime("");
-        }
+        if (nextMissing.has("date")) setOrderDate("");
+        if (nextMissing.has("time")) setDueTime("");
       }
 
       setCustomisation(parsed.customisation ?? "");
@@ -144,7 +142,11 @@ export function OrderFormPanel({
       setIdempotencyKey(crypto.randomUUID());
     } catch (err) {
       if (err instanceof ApiError) {
-        setParseError(err.status === 401 ? "Incorrect demo passcode." : err.message);
+        setParseError(
+          err.status === 401
+            ? "That demo passcode didn’t match — check the passcode box above and try again."
+            : err.message,
+        );
       } else {
         setParseError("Could not parse message. Check your connection and try again.");
       }
@@ -155,7 +157,7 @@ export function OrderFormPanel({
 
   async function submitReservation(targetDueIso: string, activeKey: string) {
     if (!passcode.trim()) {
-      setError({ message: "Enter the demo passcode above before booking.", retryable: false });
+      setError({ message: "Enter the demo passcode in the top bar before reserving.", retryable: false });
       return;
     }
     if (!product || !orderDate || !dueTime) {
@@ -164,7 +166,7 @@ export function OrderFormPanel({
       if (!orderDate) unfilled.add("date");
       if (!dueTime) unfilled.add("time");
       setMissingFields(unfilled);
-      setError({ message: "Fill in the highlighted missing fields before reserving.", retryable: false });
+      setError({ message: "Complete the highlighted fields before reserving.", retryable: false });
       return;
     }
 
@@ -188,18 +190,25 @@ export function OrderFormPanel({
         setConflict(null);
         setMissingFields(new Set());
         setIdempotencyKey(crypto.randomUUID());
-        onOrderReserved(result.order.due.slice(0, 10));
+        onOrderReserved(result.order.due.slice(0, 10), result.order.order_id);
+        onNotify(
+          `Reserved ${formatProductName(result.order.product)} for ${formatTimeIST(result.order.due)}`,
+        );
       } else {
         setBookedOrder(null);
         setConflict(result.conflict);
       }
     } catch (err) {
       if (err instanceof ApiError) {
-        const retryable = err.status === 503 || err.status === 0;
-        if (err.status === 422) {
-          setIdempotencyKey(crypto.randomUUID());
-        }
-        setError({ message: err.message, retryable });
+        const retryable = err.status === 429 || err.status === 503 || err.status === 0;
+        if (err.status === 422) setIdempotencyKey(crypto.randomUUID());
+        setError({
+          message:
+            err.status === 401
+              ? "That demo passcode didn’t match — check the passcode box above and try again."
+              : err.message,
+          retryable,
+        });
       } else {
         setError({ message: "Unexpected error while reserving order.", retryable: true });
       }
@@ -214,8 +223,7 @@ export function OrderFormPanel({
       void submitReservation("", idempotencyKey);
       return;
     }
-    const dueIso = buildIstIso(orderDate, dueTime);
-    void submitReservation(dueIso, idempotencyKey);
+    void submitReservation(buildIstIso(orderDate, dueTime), idempotencyKey);
   }
 
   function handleBookAlternative(nextSlot: AlternativeSlot) {
@@ -232,8 +240,7 @@ export function OrderFormPanel({
 
   function handleRetrySameRequest() {
     if (!orderDate || !dueTime) return;
-    const dueIso = buildIstIso(orderDate, dueTime);
-    void submitReservation(dueIso, idempotencyKey);
+    void submitReservation(buildIstIso(orderDate, dueTime), idempotencyKey);
   }
 
   const productMissing = missingFields.has("product") || !product;
@@ -242,78 +249,105 @@ export function OrderFormPanel({
   const lowConfidence = parseResult !== null && parseResult.confidence < 0.7;
 
   return (
-    <section className="card">
-      <div className="parser-box">
-        <div className="card-header">
-          <div>
-            <p className="eyebrow">English &amp; Hinglish Reader</p>
-            <h2>Paste customer message</h2>
-          </div>
-          {parseResult && (
-            <span className={`pill ${lowConfidence ? "pill-proposed" : "pill-confirmed"}`}>
-              {Math.round(parseResult.confidence * 100)}% match
-            </span>
-          )}
+    <section className="panel-card" aria-labelledby="compose-heading">
+      <div className="panel-head">
+        <div>
+          <p className="eyebrow">Order Desk</p>
+          <h2 id="compose-heading" className="panel-title">
+            Compose order
+          </h2>
         </div>
+        {parseResult && (
+          <span className={`meta-pill ${lowConfidence ? "meta-pill-warn" : "meta-pill-ok"}`}>
+            {Math.round(parseResult.confidence * 100)}% parse match
+          </span>
+        )}
+      </div>
 
-        <form className="form-stack" onSubmit={handleParseMessage}>
-          <label className="field">
-            <span>Customer text (WhatsApp / SMS)</span>
-            <textarea
-              rows={2}
-              maxLength={500}
-              placeholder='e.g. "kal shaam 6 baje chocolate cake, eggless"'
-              value={messageText}
-              onChange={(e) => setMessageText(e.target.value)}
-            />
-          </label>
-          <button
-            type="submit"
-            className="btn btn-secondary"
-            disabled={parsing || !messageText.trim()}
-          >
-            {parsing ? "Parsing message..." : "Parse Message"}
-          </button>
-        </form>
+      {/* Step 1: Paste message (collapsible) */}
+      <div className="step-section">
+        <button
+          type="button"
+          className="step-header-btn"
+          aria-expanded={readerOpen}
+          onClick={() => setReaderOpen((prev) => !prev)}
+        >
+          <span className="step-label-row">
+            <span className="step-num">1</span>
+            <span>Paste customer message</span>
+          </span>
+          <ChevronDown
+            size={16}
+            strokeWidth={1.5}
+            aria-hidden="true"
+            style={{
+              transform: readerOpen ? "rotate(180deg)" : "rotate(0deg)",
+              transition: "transform 160ms ease-out",
+            }}
+          />
+        </button>
+
+        {readerOpen && (
+          <form className="form-stack" onSubmit={handleParseMessage}>
+            <label className="field">
+              <span className="field-label">WhatsApp or SMS text (English / Hinglish)</span>
+              <textarea
+                rows={2}
+                maxLength={500}
+                placeholder='kal shaam 6 baje chocolate cake, eggless'
+                value={messageText}
+                onChange={(e) => setMessageText(e.target.value)}
+              />
+            </label>
+            <button
+              type="submit"
+              className="btn btn-secondary"
+              disabled={parsing || !messageText.trim()}
+            >
+              <MessageSquareText size={16} strokeWidth={1.5} aria-hidden="true" />
+              <span>{parsing ? "Reading message..." : "Parse message"}</span>
+            </button>
+          </form>
+        )}
 
         {parseError && (
-          <div className="alert alert-error" role="alert">
+          <div className="notice notice-err" role="alert">
             <span>{parseError}</span>
           </div>
         )}
 
         {lowConfidence && parseResult && (
-          <div className="alert alert-warn" role="status">
-            <span>
-              Low confidence ({Math.round(parseResult.confidence * 100)}%) — please review all
-              fields carefully before pressing Reserve Slot.
-            </span>
+          <div className="notice notice-warn" role="status">
+            <AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" />
+            <div className="notice-copy">
+              <strong>Low confidence ({Math.round(parseResult.confidence * 100)}%)</strong>
+              <span>Review every field below before pressing Reserve Slot.</span>
+            </div>
           </div>
         )}
 
         {missingFields.has("quantity") && (
-          <div className="alert alert-warn" role="status">
-            <span>
-              Quantity unclear or more than 1 cake — BakeSlot reserves 1 cake per order. Confirm
-              this is for 1 cake or submit separate bookings.
-            </span>
+          <div className="notice notice-warn" role="status">
+            <AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" />
+            <div className="notice-copy">
+              <strong>One cake per order</strong>
+              <span>Confirm this booking is for 1 cake or place separate reservations.</span>
+            </div>
           </div>
         )}
       </div>
 
-      <hr className="section-divider" />
+      <hr className="hairline-rule" />
 
-      <div className="card-header">
-        <div>
-          <p className="eyebrow">Promise Check &amp; Book</p>
-          <h2>New Order</h2>
-        </div>
-        <span className="badge-date">{orderDate ? `For ${orderDate}` : "Date needed"}</span>
-      </div>
-
+      {/* Step 2 & 3: Review details & Reserve */}
       <form className="form-stack" onSubmit={handleSubmit}>
+        <div className="step-label-row">
+          <span className="step-num">2</span>
+          <span>Review details</span>
+        </div>
+
         <label className={`field ${missingFields.has("product") && !product ? "field-missing" : ""}`}>
-          <span>Cake / Product</span>
+          <span className="field-label">Product</span>
           <select
             value={product}
             aria-invalid={productMissing}
@@ -323,7 +357,7 @@ export function OrderFormPanel({
               if (e.target.value) clearMissing("product");
             }}
           >
-            <option value="">-- Select cake --</option>
+            <option value="">Select cake flavour</option>
             {PRODUCTS.map((p) => (
               <option key={p.value} value={p.value}>
                 {p.label}
@@ -331,13 +365,13 @@ export function OrderFormPanel({
             ))}
           </select>
           {missingFields.has("product") && !product && (
-            <span className="field-hint">Product missing or multiple cakes mentioned — pick one cake.</span>
+            <span className="field-hint">Product missing or multiple cakes mentioned — select one.</span>
           )}
         </label>
 
-        <div className="field-row">
+        <div className="field-grid-2">
           <label className={`field ${missingFields.has("date") && !orderDate ? "field-missing" : ""}`}>
-            <span>Delivery Date</span>
+            <span className="field-label">Delivery date</span>
             <input
               type="date"
               value={orderDate}
@@ -353,12 +387,12 @@ export function OrderFormPanel({
               }}
             />
             {missingFields.has("date") && !orderDate && (
-              <span className="field-hint">Date missing or unclear — pick the delivery date.</span>
+              <span className="field-hint">Date unclear — choose delivery date.</span>
             )}
           </label>
 
           <label className={`field ${missingFields.has("time") && !dueTime ? "field-missing" : ""}`}>
-            <span>Delivery Time (IST)</span>
+            <span className="field-label">Delivery time (IST)</span>
             <select
               value={dueTime}
               aria-invalid={timeMissing}
@@ -368,7 +402,7 @@ export function OrderFormPanel({
                 if (e.target.value) clearMissing("time");
               }}
             >
-              <option value="">-- Select time --</option>
+              <option value="">Select slot</option>
               {timeOptions.map((t) => (
                 <option key={t} value={t}>
                   {t}
@@ -377,18 +411,18 @@ export function OrderFormPanel({
             </select>
             {missingFields.has("time") && !dueTime && (
               <span className="field-hint">
-                {timeHint ?? "Time missing or ambiguous (e.g. morning vs evening)."}
+                {timeHint ?? "Time missing or ambiguous (morning vs evening)."}
               </span>
             )}
           </label>
         </div>
 
         <label className="field">
-          <span>Customisation (optional)</span>
+          <span className="field-label">Customisation (optional)</span>
           <input
             type="text"
             maxLength={200}
-            placeholder="e.g. Eggless, Happy Birthday"
+            placeholder="Eggless, Happy Birthday"
             value={customisation}
             onChange={(e) => {
               setCustomisation(e.target.value);
@@ -397,19 +431,27 @@ export function OrderFormPanel({
           />
         </label>
 
+        <hr className="hairline-rule" />
+
+        <div className="step-label-row">
+          <span className="step-num">3</span>
+          <span>Reserve</span>
+        </div>
+
         <button
           type="submit"
           className="btn btn-primary"
           disabled={submitting || !product || !orderDate || !dueTime}
         >
-          {submitting ? "Checking kitchen & reserving..." : "Reserve Slot"}
+          {submitting ? "Checking capacity..." : "Reserve Slot"}
         </button>
       </form>
 
       {error && (
-        <div className="alert alert-error" role="alert">
-          <div>
-            <strong>Booking failed:</strong> {error.message}
+        <div className="notice notice-err" role="alert">
+          <div className="notice-copy">
+            <strong>Booking failed</strong>
+            <span>{error.message}</span>
           </div>
           {error.retryable && (
             <button
@@ -425,19 +467,19 @@ export function OrderFormPanel({
       )}
 
       {conflict && (
-        <div className="alert alert-warn" role="status">
-          <div>
+        <div className="notice notice-info" role="status">
+          <div className="notice-copy">
             <strong>Slot unavailable</strong>
-            <p className="alert-detail">{reasonLabel(conflict.reason)}</p>
+            <span>{reasonLabel(conflict.reason)}</span>
             {conflict.next_slot ? (
-              <p className="alert-detail">
+              <span>
                 Next free slot:{" "}
-                <strong>
+                <strong className="tabular">
                   {formatDateIST(conflict.next_slot.due)} at {formatTimeIST(conflict.next_slot.due)}
                 </strong>
-              </p>
+              </span>
             ) : (
-              <p className="alert-detail">No free slot available today or tomorrow.</p>
+              <span>No free slot available today or tomorrow.</span>
             )}
           </div>
           {conflict.next_slot && (
@@ -454,31 +496,33 @@ export function OrderFormPanel({
       )}
 
       {bookedOrder && (
-        <div className="alert alert-success" role="status">
-          <div className="success-block">
-            <div className="success-head">
-              <strong>
-                Booked {formatProductName(bookedOrder.product)} for {formatDateIST(bookedOrder.due)} at{" "}
-                {formatTimeIST(bookedOrder.due)}
-              </strong>
-              {bookedOrder.idempotent_replay && <span className="pill pill-confirmed">Idempotent replay</span>}
-            </div>
-            <div className="message-box">
-              <p>
-                {buildOrderConfirmationMessage(
-                  bookedOrder.product,
-                  bookedOrder.due,
-                  bookedOrder.customisation,
-                )}
-              </p>
-              <CopyButton
-                text={buildOrderConfirmationMessage(
-                  bookedOrder.product,
-                  bookedOrder.due,
-                  bookedOrder.customisation,
-                )}
-              />
-            </div>
+        <div className="notice notice-ok" role="status">
+          <CheckCircle2 size={18} strokeWidth={1.5} className="animated-check" aria-hidden="true" />
+          <div className="notice-copy">
+            <strong>
+              Confirmed {formatProductName(bookedOrder.product)} · {formatDateIST(bookedOrder.due)} at{" "}
+              <span className="tabular">{formatTimeIST(bookedOrder.due)}</span>
+            </strong>
+            {bookedOrder.idempotent_replay && (
+              <span className="meta-pill meta-pill-ok">Idempotent replay</span>
+            )}
+              <div className="quote-copy-row">
+                <p>
+                  {buildOrderConfirmationMessage(
+                    bookedOrder.product,
+                    bookedOrder.due,
+                    bookedOrder.customisation,
+                  )}
+                </p>
+                <CopyButton
+                  text={buildOrderConfirmationMessage(
+                    bookedOrder.product,
+                    bookedOrder.due,
+                    bookedOrder.customisation,
+                  )}
+                  onCopied={() => onNotify("Customer confirmation copied")}
+                />
+              </div>
           </div>
         </div>
       )}

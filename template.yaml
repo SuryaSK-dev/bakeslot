@@ -96,6 +96,32 @@ Resources:
             Path: /orders
             Method: POST
 
+  WorkflowFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/
+      Handler: bakeslot.workflow_handler.lambda_handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref BakeSlotTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:BatchGetItem
+                - dynamodb:Query
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt BakeSlotTable.Arn
+      Events:
+        Desk:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BakeSlotHttpApi
+            Path: /desk
+            Method: POST
+
   ScheduleFunction:
     Type: AWS::Serverless::Function
     Properties:

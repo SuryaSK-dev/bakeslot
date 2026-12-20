@@ -10,3 +10,8 @@ dist/
 
 frontend/tsconfig.tsbuildinfo
 samconfig.toml
+backend/workflow.sqlite*
+/workflow.sqlite*
+frontend/dist-local/
+
+frontend/dist-emulator/

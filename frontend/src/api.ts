@@ -21,6 +21,7 @@ export class ApiError extends Error {
 }
 
 function getBaseUrl(): string {
+  if (import.meta.env.MODE === "emulator") return "/api";
   const raw = (import.meta.env.VITE_API_URL as string | undefined) ?? "";
   const trimmed = raw.trim().replace(/\/+$/, "");
   if (!trimmed) {
@@ -29,7 +30,7 @@ function getBaseUrl(): string {
   return trimmed;
 }
 
-async function requestJson<T>(
+export async function requestJson<T>(
   path: string,
   passcode: string,
   init: RequestInit = {},
@@ -43,9 +44,9 @@ async function requestJson<T>(
 
   let response: Response;
   try {
-    response = await fetch(url, { ...init, headers });
+    response = await fetch(url, { ...init, headers, cache: "no-store" });
   } catch {
-    throw new ApiError(0, "NETWORK_ERROR", "Could not reach the BakeSlot API. Check your connection or CORS.");
+    throw new ApiError(0, "NETWORK_ERROR", "Check your connection and try again.");
   }
 
   let parsed: Record<string, unknown> | null = null;
@@ -61,7 +62,11 @@ async function requestJson<T>(
       typeof parsed?.message === "string"
         ? parsed.message
         : `Request failed with status ${response.status}`;
-    throw new ApiError(response.status, code, msg, parsed);
+    const friendly: Record<number, string> = {
+      429: "Too many requests. Wait a few seconds and try again.",
+      503: "The kitchen service is busy. Please retry in a moment.",
+    };
+    throw new ApiError(response.status, code, friendly[response.status] ?? msg, parsed);
   }
 
   return { status: response.status, data: parsed as T };
