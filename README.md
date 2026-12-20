@@ -121,7 +121,6 @@ All routes need the `X-Demo-Passcode` header.
 
 ## AI tools used
 
-- **Codex (OpenAI)** helped build the mobile experience, scheduler example, architecture guide and verification checks.
-
 - **Claude** (Anthropic): planning, code review, test design and adversarial testing.
-- **Antigravity** (Google): code generation for the backend, tests and web app, reviewed and corrected as described above.
+- **Antigravity** (Google): early backend, tests and web app, reviewed and corrected by the author.
+- **Codex** (OpenAI): customer and bakery workflow, operations dashboard, Winter Lab and documentation.
