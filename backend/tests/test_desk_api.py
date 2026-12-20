@@ -95,3 +95,20 @@ def test_oven_and_stale_approval(ddb_client):
 
 def test_requires_passcode(ddb_client):
     assert lambda_handler({},client=ddb_client)["statusCode"] == 401
+
+
+def test_cloud_winter(ddb_client):
+    from bakeslot.workflow_handler import lambda_handler
+    def post(**data):
+        result = lambda_handler({"headers": _headers(), "rawPath": "/winter",
+                                 "body": json.dumps(data)}, client=ddb_client)
+        assert result["statusCode"] == 200, result
+        return json.loads(result["body"])
+    r = post(action="create", config=dict(day="2026-12-24", source="Generated", seed=24,
+                                           count=50, Baker=3, Oven=2, Rider=3))
+    uid = r["id"]
+    p = post(action="preview", id=uid, rev=1, incident=dict(unit="Oven 1", start=56,
+             end=68, weather="Dense fog", priority="Protect promises"))
+    post(action="approve", id=uid, rev=2, choice=p["choice"])
+    assert post(action="read", id=uid)["approved"]
+    assert ddb_client.scan(TableName="bakeslot-test-table")["Count"] == 1

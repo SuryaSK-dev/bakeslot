@@ -1,0 +1,59 @@
+.winter{padding-top:22px;--pine:#174c40;--line:#dee5dc;font-variant-numeric:tabular-nums}
+.winter-hero,.winter-tabs,.run-stats,.w-head,.method-data,.replay,.key,.machine,.staff,.filter,.promise,.track-row,.changes>div,.jobs>div,.winter summary,.winter .check,.buffer,.winter-hero small,.lab-note{display:flex;align-items:center;gap:12px}
+.winter-hero,.w-head,.track-row,.changes>div,.jobs>div,.promise{justify-content:space-between}
+.winter-hero{background:linear-gradient(110deg,#10372f,#226054);border-radius:24px;color:white;overflow:hidden;padding-left:36px}
+.winter-hero small{color:#ffe2ac}.winter .winter-hero h1{font-size:64px;color:#fffaf1;line-height:1.06;margin:6px 0}
+.snow-scene{width:43%;align-self:flex-end}.snow-scene svg{display:block;width:100%}
+.winter .winter-hero p{color:#d7ebe1}
+.winter-tabs{margin:12px 0 20px;border-bottom:1px solid var(--line);gap:0}
+.winter .winter-tabs button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;padding:15px 22px}
+.winter-tabs span{font-size:11px;color:#62786b}
+.winter .winter-tabs button[aria-pressed=true]{border-color:#27715a;background:#e8eee5}
+.run-stats,.w-card,.order-view{background:white;border:1px solid var(--line);border-radius:20px;padding:24px;box-shadow:0 4px 14px #21382b04;min-width:0}
+.run-stats{margin-bottom:18px;gap:0;padding:20px 0}
+.run-stats>div{flex:1;display:grid;padding:0 20px;border-left:1px solid var(--line)}
+.run-stats>div:first-child{border:0}.run-stats b{font:40px/1.2 var(--font-display)}
+.winter small,.winter p,.method>span{color:#526960}.winter p{margin:8px 0 14px}
+.winter h2{margin-bottom:8px;font-size:32px}.winter h2 svg{vertical-align:middle}
+.studio-grid,.delivery-layout{display:grid;grid-template-columns:minmax(300px,1fr) minmax(0,2fr);gap:18px;align-items:start}
+.w-stack{display:grid;gap:18px;min-width:0}.winter fieldset{padding:0;border:none;margin:0;min-width:0}
+.winter input[type=range]{padding:0;min-height:22px;accent-color:#21765c;cursor:pointer}
+.staff label{flex:1;min-width:0}.winter details{margin:18px 0}.winter summary{cursor:pointer;color:#245b4d;font-weight:500;min-height:42px}
+.winter .check input{width:18px;min-height:22px}.winter .check{margin:12px 0}
+.winter button.w-main{background:var(--pine);color:white;width:100%;margin-top:16px;padding:14px}
+.winter button.method,.winter .ticket-list button{display:block;width:100%;text-align:left;margin:12px 0;padding:15px;border-radius:14px;font-size:14px}
+.winter button[aria-pressed=true]{border-color:#40856b;background:#eff7f0}
+.winter button.method:disabled{opacity:1;cursor:default}
+.winter button:not(:disabled):hover{box-shadow:0 2px 8px #173b3214;border-color:#246049}
+.winter .method strong{font-size:17px}.method>span{display:block;font-size:13px;font-weight:400;margin:3px 0}
+.w-head,.method-data,.key,.jobs>div,.filter,.changes>div{flex-wrap:wrap}
+.ribbon{display:flex;border-radius:9px;background:#f3d5d0;overflow:hidden;height:9px;margin:12px 0}
+.ribbon i:first-child,.winter .Prep{background:#328068}.ribbon i+i,.winter .Bake{background:#eab36b}
+.method-data{font-size:12px;gap:8px 18px;margin-top:8px}
+.strategy,.batch,.jobs>div,.track-row,.changes>div{border-top:1px solid var(--line);padding:12px 0}
+.batch,.ticket-list span,.promise span{display:grid}.batch span,.track-row{font-size:14px}
+.replay,.buffer,.dispatch,.confirm,.promise{background:#eff4ec;border-radius:14px;padding:16px;margin:16px 0}
+.replay input{flex:1}.replay strong{font-size:20px}.replay span{font-size:13px}
+.winter .machine{width:100%;border:1px solid transparent;padding:9px 6px;gap:0}
+.machine>span,.twin-axis>span:first-child{width:113px;text-align:left;flex:none}
+.machine svg{vertical-align:middle;margin-right:6px}.machine small{display:block;margin-left:24px}
+.twin-axis{display:flex;justify-content:space-between;font-size:11px;color:#51645c;padding:0 6px}
+.twin-axis>span:first-child{position:absolute}.twin-axis{padding-left:119px}
+.rail{flex:1;position:relative;height:34px;background:repeating-linear-gradient(90deg,#eaf0ea 0 calc(20% - 1px),#cad6cf calc(20% - 1px) 20%);border-radius:6px}
+.rail i,.rail b{position:absolute;top:0;height:100%;border-radius:5px;border:1px solid white}
+.rail b{height:130%;top:-15%;background:#112f2c;width:2px;border:none}
+.winter .Ride{background:#637ab3}.winter .Decorate{background:#ba8fb9}.winter .Outage{background:repeating-linear-gradient(45deg,#bd5140 0 4px,#ffd7c8 4px 7px)}
+.key{justify-content:center;font-size:12px;margin:16px 0 24px}.key i{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px}
+.jobs>div[data-now=true]{background:#fff3da;padding:12px}.jobs>div>div{display:flex;flex-wrap:wrap;gap:4px}
+.buffer svg{flex:none}.buffer p,.strategy p{margin-bottom:0}
+.changes,.ticket-list{max-height:420px;overflow:auto}.changes{font-size:14px}
+.filter{margin:18px 0}.filter input{flex:2}.filter select{flex:1}
+.winter .ticket-list button{display:flex;justify-content:space-between;margin-top:0}
+.ticket-list small{letter-spacing:0;text-transform:none;font-size:13px}
+.promise b{font-size:19px}.dispatch small{margin-left:8px}
+.winter .lab-note{margin-top:18px;font-size:13px}
+.winter{overflow-wrap:anywhere}.winter form button{width:100%}
+@media(max-width:960px){.desk nav{flex-wrap:wrap}.desk .local{display:none}.winter-hero{padding-top:18px}.winter-hero>div:first-child{padding-bottom:18px}.run-stats{flex-wrap:wrap;row-gap:14px}.run-stats>div{min-width:140px}.studio-grid,.delivery-layout{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){.winter-hero{display:block;padding:20px 0 0 20px}.winter .winter-hero h1{font-size:46px}.snow-scene{width:78%;margin:-18px 0 0 auto}.winter-tabs{display:grid;grid-template-columns:1fr 1fr}.winter .winter-tabs button{font-size:13px;padding:9px 3px}.w-card,.order-view{padding:14px}.run-stats b{font-size:31px}.run-stats>div{padding:0 12px}.winter .replay{flex-wrap:wrap;padding:10px}.replay input{min-width:90px}.machine>span{width:78px;font-size:12px}.machine svg{display:none}.machine small{margin:0;font-size:9px;letter-spacing:0}.twin-axis{padding-left:82px;font-size:9px}.winter .method{padding:10px}.winter .w-head{gap:5px}.winter h2{font-size:28px}.promise{padding:10px;font-size:12px}.promise b{font-size:15px}.filter input,.filter select{flex:auto}.winter .ticket-list{max-height:220px}}
+
+.winter .winter-hero small{color:#ffe2ac}

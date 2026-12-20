@@ -114,12 +114,22 @@ Resources:
                 - dynamodb:PutItem
                 - dynamodb:UpdateItem
               Resource: !GetAtt BakeSlotTable.Arn
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !Sub '${BakeSlotTable.Arn}/index/GSI1'
       Events:
         Desk:
           Type: HttpApi
           Properties:
             ApiId: !Ref BakeSlotHttpApi
             Path: /desk
+            Method: POST
+
+        WinterLab:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BakeSlotHttpApi
+            Path: /winter
             Method: POST
 
   ScheduleFunction:

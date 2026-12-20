@@ -156,7 +156,8 @@ def lambda_handler(event, context=None, *, client=None, now_fn=None):
     auth = verify_passcode(lower_headers(event))
     if auth:
         return auth
-    data, error = parse_json_body(event)
+    winter = event.get("routeKey") == "POST /winter" or event.get("rawPath") == "/winter"
+    data, error = parse_json_body(event, 24000 if winter else 4096)
     if error:
         return error
     if client is None:
@@ -164,6 +165,11 @@ def lambda_handler(event, context=None, *, client=None, now_fn=None):
             _client = boto3.client("dynamodb")
         client = _client
     try:
+        if winter:
+            from winter import cloud_run
+            response = json_response(200, cloud_run(client, os.environ["TABLE_NAME"], data))
+            response["headers"]["Cache-Control"] = "no-store"
+            return response
         rows = run(client, os.environ["TABLE_NAME"], data, now_fn() if now_fn else datetime.now(IST))
         response = json_response(200, {"orders": rows})
         response["headers"]["Cache-Control"] = "no-store"

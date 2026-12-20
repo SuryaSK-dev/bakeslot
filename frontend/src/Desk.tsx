@@ -1,5 +1,6 @@
 import { Evidence, Operations } from "./Operations";
-import { LayoutDashboard } from "lucide-react";
+import { LayoutDashboard, Snowflake } from "lucide-react";
+import { Winter } from "./Winter";
 import { useEffect, useRef, useState } from "react";
 import App from "./App";
 import { ApiError, requestJson } from "./api";
@@ -20,8 +21,8 @@ const menu = [
   {name:"Berry cupcakes", price:110, capacity:12, detail:"Strawberry buttercream"},
   {name:"Chocolate cake", price:950, capacity:1, detail:"1 kg · Chocolate truffle"},
 ];
-const tabs = ["Order", "My orders", "Bakery inbox","Operations"];
-const icons = [ShoppingBag, PackageCheck, ChefHat, LayoutDashboard];
+const tabs = ["Order", "My orders", "Bakery inbox","Operations","Winter lab"];
+const icons = [ShoppingBag, PackageCheck, ChefHat, LayoutDashboard, Snowflake];
 const owner = localStorage.getItem("desk-owner") || crypto.randomUUID();
 localStorage.setItem("desk-owner", owner);
 const money = (v:number) => "₹" + v.toLocaleString("en-IN");
@@ -41,7 +42,7 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
     showBoard(true);
     window.scrollTo(0,0);
   }
-  const [tab, switchTab] = useState(integrated && location.hash==="#operations"?3:location.hash==="#bakery"?2:location.hash==="#tracking"?1:0);
+  const [tab, switchTab] = useState(integrated && location.hash==="#winter"?4:integrated && location.hash==="#operations"?3:location.hash==="#bakery"?2:location.hash==="#tracking"?1:0);
   const [day,chooseDay]=useState(()=>{
     const date=new URLSearchParams(location.search).get("day");
     return date && /^\d{4}-\d\d-\d\d$/.test(date) && Number.isFinite(Date.parse(date))
@@ -69,7 +70,7 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
     select(id);
     warn("");
     if(t!==tab) setOrders([]);
-    history.replaceState(null,"",["#order","#tracking","#bakery","#operations"][t]);
+    history.replaceState(null,"",["#order","#tracking","#bakery","#operations","#winter"][t]);
     window.scrollTo(0,0);
   }
 
@@ -110,7 +111,7 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
     }
   }
   useEffect(()=>{
-    if(busy || locked || board) return;
+    if(busy || locked || board || tab===4) return;
     void request();
     if(tab===0) return;
     const timer = window.setInterval(()=>{if(!document.hidden) void request();},integrated?5000:2500);
@@ -136,14 +137,14 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
   return <div className="desk">
     <header><nav>
       <div className="logo"><BakeSlotMark size={36}/>BakeSlot</div>
-      <div className="tabs">{tabs.slice(0,integrated?4:3).map((title,i)=>{
+      <div className="tabs">{tabs.slice(0,integrated?5:3).map((title,i)=>{
         const Icon=icons[i];
         return <button key={title} aria-pressed={tab===i} disabled={busy} onClick={()=>go(i)}><Icon size={17}/>{title}</button>;
       })}</div>
       <small className="local">{integrated?(emulator?"AWS emulator":"AWS demo"):"SQLite demo"} · IST</small>
     </nav></header>
     <main>
-      {tab===3 ? <>
+      {tab===4 ? <Winter passcode={passcode} onUnauthorized={()=>{setPasscode('');warn('Check the demo passcode.');}}/> : tab===3 ? <>
         {error && <p role="alert">{error}</p>}
         {!connected && <p role="status">Connecting to the bakery inbox...</p>}
         <Operations passcode={passcode} orders={orders} day={day} chooseDay={chooseDay}
@@ -228,7 +229,7 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
         </article>
       </div>}
       </>}
-      <footer>Shared demo · Active order views refresh every {integrated?5:2.5} seconds · No external messages or payments</footer>
+      {tab!==4 && <footer>Shared demo · Active order views refresh every {integrated?5:2.5} seconds · No external messages or payments</footer>}
     </main>
   </div>;
 }

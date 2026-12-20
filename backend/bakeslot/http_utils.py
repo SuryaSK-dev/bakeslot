@@ -34,10 +34,10 @@ def verify_passcode(headers: dict[str, str]) -> dict[str, Any] | None:
     return None
 
 
-def parse_json_body(event: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+def parse_json_body(event: dict[str, Any], limit: int = MAX_BODY_BYTES) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """Parse and validate a JSON object body within MAX_BODY_BYTES."""
     raw_body = event.get("body") or ""
-    if len(raw_body.encode("utf-8")) > MAX_BODY_BYTES:
+    if len(raw_body.encode("utf-8")) > limit:
         return None, json_response(400, {"error": "PAYLOAD_TOO_LARGE", "message": "Request body exceeds limit"})
 
     try:
