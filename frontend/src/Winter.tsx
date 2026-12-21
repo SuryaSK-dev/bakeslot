@@ -1,3 +1,4 @@
+import {tabStore} from "./demo";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, Bike, Check, ChefHat, ChevronRight, Clock3, Flame, Layers3, PackageCheck, Pause, Play, Plus, RotateCcw, ShieldCheck, Snowflake, X } from "lucide-react";
 import { duration } from "./kitchenMetrics";
@@ -75,7 +76,7 @@ export function Winter({passcode,onUnauthorized}:{passcode:string;onUnauthorized
       const data=await send({action:type,id:run?.id,rev:run?.rev,...fields},passcode);
       setRun(data);setFault(rest(data));choose(data.selected??data.choice??0);confirm(false);
       if(type==="create"||type==="read"){
-        sessionStorage.setItem(session,data.id);
+        tabStore.setItem(session,data.id);
         setConfig(data.config);pick("Oven 1");tick(60);play(false);track("");filterBy("All");search("");
         if(type==="read")add(data.orders.slice(data.orders.length-data.extraCount).map(({name,product,qty,due,separate})=>({name,product,qty,due,separate})));
       }
@@ -86,7 +87,7 @@ export function Winter({passcode,onUnauthorized}:{passcode:string;onUnauthorized
   useEffect(()=>{
     if(init.current)return;
     init.current=true;
-    const id=sessionStorage.getItem(session);
+    const id=tabStore.getItem(session);
     if(id)void action("read",{id});
     else void action("create",{config,extra});
   },[]);

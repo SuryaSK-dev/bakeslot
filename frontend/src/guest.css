@@ -1,0 +1,39 @@
+.desk .entry-shell {max-width:1110px;padding-block:clamp(16px,5vh,70px)}
+.entry-shell .intro {margin:0 0 26px}
+.entry-pair {display:grid;grid-template-columns:1.12fr 1fr;gap:24px;align-items:stretch}
+.entry-pair form.paper {display:flex;flex-direction:column;justify-content:center;margin:0;gap:16px;padding:clamp(24px,3.3vw,42px);max-width:none}
+.entry-pair form.paper h2 {margin:0}
+.entry-pair form summary {cursor:pointer;color:#226448}
+.entry-pair form label input {width:100%;box-sizing:border-box}
+.demo-invite {position:relative;overflow:hidden;isolation:isolate;border-radius:24px;padding:clamp(28px,4vw,54px);background:radial-gradient(ellipse at right top,#2c705b,#103e34 68%);color:#fff9e9}
+.demo-invite:before,.demo-invite:after {content:"";position:absolute;width:320px;height:320px;right:-160px;top:-90px;border:1px solid #e3dbab36;border-radius:50%;z-index:-1}
+.demo-invite:after {right:-185px;top:-50px}
+.guest-tag,.guest-safety,.desk a.try-demo,.guest-bar,.guest-bar>span,.guest-bar div,.guest-bar button {display:flex;align-items:center;gap:9px}
+.guest-tag {font-size:12px;text-transform:uppercase;letter-spacing:.13em;color:#ffda95}
+.desk .demo-invite h1 {font:clamp(43px,5vw,66px)/1 var(--font-display);color:inherit;margin:22px 0 15px}
+.demo-invite p {font-size:16px;line-height:1.6;color:#e4efe7;max-width:410px;margin-bottom:26px}
+.desk a.try-demo {background:#ffe2a4;color:#163c30;min-height:52px;padding:0 19px;border-radius:13px;font-size:17px;font-weight:600;text-decoration:none}
+.try-demo svg:last-child {margin-left:auto}
+.desk a.try-demo:hover {background:#fff0c9}
+.guest-safety {font-size:13px;margin:14px 0 25px;color:#e7eedf}
+.desk a.watch-demo {color:#ffebc2}
+.guest-bar {background:#113e33;color:#fff3d9;justify-content:space-between;padding:4px max(16px,calc((100% - 1120px)/2));font-size:14px}
+.guest-bar>span span {color:#d5eadf}
+.guest-bar button,.guest-bar a {appearance:none;color:inherit;background:none;border:0;cursor:pointer;font:inherit;padding:9px 4px;min-height:40px}
+.guest-bar a {display:inline-flex;align-items:center;text-underline-offset:3px}
+.guest-tip {background:#fff2d6;border:1px solid #e6d3a7;border-radius:14px;margin:18px 0 12px;padding:14px 18px;line-height:1.52;font-size:15px;color:#4e3c16}
+.guest-tip strong {display:block;margin-bottom:3px}
+.guest-loading {color:#173e34;max-width:520px;padding:8vh 24px;margin:auto}
+.guest-loading a {color:inherit}
+.guest-loading progress {width:100%;accent-color:#326b55}
+@media(max-width:780px){
+  .entry-pair {grid-template-columns:1fr;gap:14px}
+  .entry-shell .intro {margin-bottom:14px}
+  .demo-invite {padding:24px}
+  .guest-safety {margin-bottom:16px}
+  .guest-bar {padding:4px 12px;font-size:13px}
+  .guest-bar>span span {display:none}
+  .guest-bar div {gap:5px}
+  .guest-bar + .desk .tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:2px}
+  .guest-bar + .desk .tabs button {padding:4px 1px;font-size:12px;min-height:40px}
+}

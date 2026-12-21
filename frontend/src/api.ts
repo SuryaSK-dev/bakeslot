@@ -35,6 +35,12 @@ export async function requestJson<T>(
   passcode: string,
   init: RequestInit = {},
 ): Promise<{ status: number; data: T }> {
+  if (import.meta.env.MODE === "guest") {
+    const {practiceRequest} = await import("./guestClient");
+    const {status,data} = await practiceRequest(path,init.body);
+    if(status >= 400) throw new ApiError(status, String(data.error || "DEMO"), String(data.message || "Please review this request."), data);
+    return {status,data:data as T};
+  }
   const url = `${getBaseUrl()}${path}`;
   const headers = new Headers(init.headers);
   if (import.meta.env.MODE !== "emulator" && import.meta.env.VITE_COGNITO_CLIENT)

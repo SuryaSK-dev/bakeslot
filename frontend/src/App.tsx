@@ -253,7 +253,7 @@ export function App({passcode, setPasscode, initialDate, backLabel, onBack}: {
               />
             </label>
 
-            <div style={import.meta.env.VITE_COGNITO_CLIENT?{display:"none"}:undefined} className={`topbar-control ${isAuthError ? "topbar-control-warn" : ""}`}>
+            <div style={import.meta.env.VITE_COGNITO_CLIENT || import.meta.env.MODE==="guest"?{display:"none"}:undefined} className={`topbar-control ${isAuthError ? "topbar-control-warn" : ""}`}>
               <KeyRound size={16} strokeWidth={1.5} className="topbar-icon" aria-hidden="true" />
               <input
                 ref={passcodeInputRef}

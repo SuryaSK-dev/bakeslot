@@ -8,9 +8,11 @@
 
 ## First visit to BakeSlot
 
-**No invitation?** Watch the video above or [try both roles locally](docs/promise-operations.md#rehearse-locally) with fictional orders. The local demo needs no AWS account. For hosted access, ask the bakery administrator privately for a customer or staff invitation. The hosted app uses Amazon Cognito and has no public sign-up.
+**No invitation?** [Try Demo](https://bakeslot.amplify.app/demo/) in a separate practice kitchen. Use **Create AI draft** → **Use draft** → **Send to bakery** → **Review as baker**. [Follow the full demo](docs/try-demo.md) to simulate an outage, resolve a callback and test Winter Lab. Demo data stays in this tab and clears on reload or reset. No emails are sent.
 
-### Sign in on AWS Amplify
+### Sign in to the live kitchen on AWS Amplify
+
+The steps below use real reservations and require an invitation from the bakery administrator. For a practice run, use **Try Demo** instead.
 
 1. Open [BakeSlot](https://bakeslot.amplify.app/). Enter the email address that received the invitation. Put the temporary password from that email in **Password**.
 2. Expand **First sign-in with an invitation?** and enter a **New password** with at least 12 characters, including uppercase and lowercase letters, a number and a symbol.

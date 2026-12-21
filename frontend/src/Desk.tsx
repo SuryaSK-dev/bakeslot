@@ -1,3 +1,5 @@
+import {guest,tabStore} from "./demo";
+import {DemoInvite,NextStep} from "./Guest";
 import {Practice} from "./Practice";
 import {accounts,login,Assistant,Watch,Followup} from "./Promise";
 import { Evidence, Operations } from "./Operations";
@@ -21,15 +23,15 @@ export type Order = {attention?:[string,string];followup?:string;evidence?:{reas
 import {menu} from "./orderModel";
 const tabs = ["Order", "My orders", "Bakery inbox","Operations","Winter lab"];
 const icons = [ShoppingBag, PackageCheck, ChefHat, LayoutDashboard, Snowflake];
-const owner = localStorage.getItem("desk-owner") || crypto.randomUUID();
-localStorage.setItem("desk-owner", owner);
+const owner = guest ? crypto.randomUUID() : localStorage.getItem("desk-owner") || crypto.randomUUID();
+if(!guest) localStorage.setItem("desk-owner", owner);
 const money = (v:number) => "₹" + v.toLocaleString("en-IN");
 const when = (iso:string) => formatDateIST(iso) + " · " + formatTimeIST(iso);
 const next:Record<string,string> = {"Confirmed":"Start production","In production":"Mark packed","Packed":"Dispatch order","Out for delivery":"Mark delivered"};
 
 export function Desk({integrated=false}:{integrated?:boolean}) {
   const emulator = import.meta.env.MODE === "emulator";
-  const [passcode, setPasscode] = useState(emulator ? "Local" : "");
+  const [passcode, setPasscode] = useState(emulator || guest ? "Local" : "");
   const [staff,setStaff]=useState(!accounts);
   const [replacement,replacePassword]=useState("");
   const [email,setEmail]=useState("");
@@ -57,17 +59,18 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
   const [busy, lock] = useState(false);
   const [error, warn] = useState("");
   const [connected, online] = useState(false);
-  const key = useRef(sessionStorage.getItem("pending-request")||crypto.randomUUID());
+  const key = useRef(tabStore.getItem("pending-request")||crypto.randomUUID());
   const serial = useRef(0);
   const baker = tab >= 2;
   const current = orders.find(o=>o.id===selected) || orders[0];
   const count = Math.ceil(qty/product.capacity);
   const tomorrow = getTomorrowDateIST();
   const christmas = tomorrow.slice(0,4)+"-12-24";
-  const date = christmas >= tomorrow && (Date.parse(christmas)-Date.parse(tomorrow)) < 14*86400000 ? christmas : tomorrow;
+  const date = !guest && christmas >= tomorrow && (Date.parse(christmas)-Date.parse(tomorrow)) < 14*86400000 ? christmas : tomorrow;
 
   function go(t:number, id="") {
     serial.current++;
+    if(guest && t===3 && current) chooseDay((current.plan?.due || current.requested).slice(0,10));
     switchTab(t);
     select(id);
     warn("");
@@ -96,14 +99,14 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
       setOrders(result);
       if(action==="list" && !baker && result.some(o=>o.id===key.current)){
         const recovered=key.current;
-        sessionStorage.removeItem("pending-request");
+        tabStore.removeItem("pending-request");
         key.current=crypto.randomUUID();
         go(1,recovered);
         setOrders(result);
       }
       if(action==="submit"){
         const id = key.current;
-        sessionStorage.removeItem("pending-request");
+        tabStore.removeItem("pending-request");
         key.current=crypto.randomUUID();
         go(1,id);
         setOrders(result);
@@ -138,7 +141,8 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
   const actionable = !busy && connected;
   if(board && !locked && staff) return <App passcode={passcode} setPasscode={setPasscode} initialDate={boardDate}
     backLabel={tab===3?"Operations":"Bakery inbox"} onBack={()=>{showBoard(false);go(tab===3?3:2,selected);}}/>;
-  if(locked) return <div className="desk"><main><div className="intro"><div className="logo"><BakeSlotMark/> BakeSlot</div></div>
+  if(locked) return <div className="desk"><main className={accounts?"entry-shell":""}><div className="intro"><div className="logo"><BakeSlotMark/> BakeSlot</div></div>
+    <div className={accounts?"entry-pair":""}>{accounts&&<DemoInvite/>}
     <form className="paper" onSubmit={async e=>{
         e.preventDefault();warn("");
         if(!accounts){setPasscode(draft.trim());setDraft("");return;}
@@ -158,7 +162,7 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
         <p>Enter your temporary password above and choose a new one below. Use at least 12 characters with uppercase, lowercase, a number and a symbol.</p>
         <label>New password<input type="password" minLength={12} value={replacement} onChange={e=>replacePassword(e.target.value)} autoComplete="new-password"/></label></details>}
       {error && <p role="alert">{error}</p>}<button disabled={busy} className="primary">Open kitchen</button>
-    </form></main></div>;
+    </form></div></main></div>;
   return <div className="desk">
     <header><nav>
       <div className="logo"><BakeSlotMark size={36}/>BakeSlot</div>
@@ -166,9 +170,10 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
         const Icon=icons[i];
         return <button key={title} aria-pressed={tab===i} disabled={busy} onClick={()=>go(i)}><Icon size={17}/>{title}</button>;
       })}</div>
-      {accounts?<button onClick={()=>location.reload()}>Sign out</button>:<small className="local">{integrated?(emulator?"AWS emulator":"AWS demo"):"SQLite demo"} · IST</small>}
+      {guest?null:accounts?<button onClick={()=>location.reload()}>Sign out</button>:<small className="local">{integrated?(emulator?"AWS emulator":"AWS demo"):"SQLite demo"} · IST</small>}
     </nav></header>
     <main>
+      {guest && tab!==4 && <NextStep tab={tab} order={current}/>}
       {tab===4 ? <Winter passcode={passcode} onUnauthorized={()=>{setPasscode('');warn('Check the demo passcode.');}}/> : tab===3 ? <>
         {error && <p role="alert">{error}</p>}
         {!connected && <p role="status">Connecting to the bakery inbox...</p>}
@@ -177,11 +182,11 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
       </> : <>
       <div className="intro"><div><small>{baker?"Kitchen operations":"Winter menu · Home bakery"}</small>
         <h1>{["Order for your celebration","Track your order","Bakery inbox"][tab]}</h1></div>
-        {staff&&<a target="_blank" rel="noreferrer" href={baker?"/":"/#bakery"}>{baker?"Open customer view":"Open bakery in another tab"} ↗</a>}
+        {staff&&!guest&&<a target="_blank" rel="noreferrer" href={baker?"/":"/#bakery"}>{baker?"Open customer view":"Open bakery in another tab"} ↗</a>}
       </div>
       {integrated && staff && <div className="actions" style={{marginBottom:16}}>
         <button disabled={busy} onClick={()=>openBoard(current?.plan?.due.slice(0,10) || current?.requested.slice(0,10) || date)}>Schedule &amp; disruption recovery</button>
-        {!emulator && !accounts && <button disabled={busy} onClick={()=>{setPasscode("");setOrders([]);warn("");}}>Lock demo</button>}
+        {!guest && !emulator && !accounts && <button disabled={busy} onClick={()=>{setPasscode("");setOrders([]);warn("");}}>Lock demo</button>}
       </div>}
       {!connected && <p role="status">Waiting for the kitchen. <button onClick={()=>void request()}>Reconnect</button></p>}
       {error && <p role="alert">{error}</p>}
@@ -209,7 +214,7 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
       {tab===0 ? <form ref={form} className="layout" onSubmit={e=>{
         e.preventDefault();
         const data=Object.fromEntries(new FormData(e.currentTarget));
-        sessionStorage.setItem("pending-request",key.current);
+        tabStore.setItem("pending-request",key.current);
         void request("submit",{...data,id:key.current,qty,product:product.name,due:data.date+"T"+data.time});
       }}>
         <div className="paper">
@@ -223,10 +228,10 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
             </button>)}</div>
           <div className="pair"><label>Quantity · up to {product.capacity*6}
             <input type="number" required min={1} max={product.capacity*6} value={qty||""} onChange={e=>quantity(Number(e.target.value))}/></label>
-            <label>Customer or company<input name="name" maxLength={100} required placeholder="e.g. Mira · Studio North"/></label></div>
+            <label>Customer or company<input name="name" defaultValue={guest?(orders.length?"Arjun Events":"Ananya Studio"):undefined} maxLength={100} required placeholder="e.g. Mira · Studio North"/></label></div>
           <div className="pair"><label>Delivery date<input name="date" type="date" required defaultValue={date}/></label>
             <label>Arrive by · IST<select name="time" defaultValue="18:00">{buildTimeOptions(9,21).filter(t=>t>="09:30").map(t=><option key={t}>{t}</option>)}</select></label></div>
-          <label>Delivery address<input name="address" required maxLength={200} placeholder="Building, street and locality"/></label>
+          <label>Delivery address<input name="address" defaultValue={guest?"Celebration Hall, Demo Street":undefined} required maxLength={200} placeholder="Building, street and locality"/></label>
           <label>Instructions for the baker (optional)<input name="note" maxLength={200} placeholder="e.g. Pack in four boxes of six for the office party"/></label>
         </div>
         <aside className="summary"><ShoppingBag size={28}/><h2>Your request</h2>
@@ -277,7 +282,7 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
         </article>
       </div>}
       </>}
-      {tab!==4 && <footer>{accounts?"Account session":"Shared demo"} · Active order views refresh every {integrated?5:2.5} seconds · No automatic calls or payments</footer>}
+      {tab!==4 && <footer>{guest?"Private demo":accounts?"Account session":"Shared demo"} · Active order views refresh every {integrated?5:2.5} seconds · No automatic calls or payments</footer>}
     </main>
   </div>;
 }

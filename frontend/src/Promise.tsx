@@ -64,7 +64,7 @@ export function Followup({order,baker,act,disabled}:{order:Order;baker:boolean;a
 
 type Draft={note?:string;product:string;qty:number;due:string|null;engine:string};
 export function Assistant({token,apply}:{token:string;apply:(value:Draft)=>void}){
-  const [text,set]=useState("");
+  const [text,set]=useState(import.meta.env.MODE==="guest"?"24 cocoa cupcakes tomorrow at 6 pm":"");
   const [suggestion,suggest]=useState<Suggestion>();
   const [result,show]=useState<Draft>();
   const [error,warn]=useState("");
@@ -93,7 +93,7 @@ export function Assistant({token,apply}:{token:string;apply:(value:Draft)=>void}
       <button type="button" disabled={!text.trim()||busy} onClick={()=>extract()}>Read with rules</button>
       {import.meta.env.MODE!=="emulator"&&import.meta.env.VITE_BEDROCK==="true"&&<button type="button" disabled={!text.trim()||busy} onClick={()=>extract(true)}>Send to Bedrock</button>}</div>
     {error&&<p role="alert">{error}</p>}
-    <p className="draft-hint">AI drafts stay in this browser. “Read with rules” sends text to BakeSlot. Only the order form submits a request.</p>
+    <p className="draft-hint">AI drafts stay in this browser. {import.meta.env.MODE==="guest"?"Rules also run locally.":"“Read with rules” sends text to BakeSlot."} Only the order form submits a request.</p>
     {suggestion&&<Preview initial={suggestion} key={text} apply={apply}/>}
     {busy&&<p role="status">Reading request…</p>}
     {result&&<div className="response"><small><ShieldCheck size={16}/> {result.engine} · Preview only</small>
