@@ -6,6 +6,8 @@ const width = Number(process.env.DEMO_WIDTH || 390);
   const browser = await chromium.launch({channel:"chrome"});
   const context = await browser.newContext({viewport:{width,height:844}, serviceWorkers:"block"});
   const forbidden = [], errors = [];
+  // Fail on attempted API traffic, even if the interface appears to work.
+  // Record the attempt and abort it before it can reach a live booking service.
   await context.route("**/*",route=>{
     const r = route.request(), url = new URL(r.url());
     if(url.origin!==site.origin || r.method()!=="GET" || /^\/(api|desk|winter|orders|schedule|disruptions)(\/|$)/.test(url.pathname)){
@@ -84,6 +86,7 @@ const width = Number(process.env.DEMO_WIDTH || 390);
     await shot("winter");
     await button("My orders");
     await check("Delivered");
+    // The same browser context shares site storage. A new tab must still start empty.
     const other=await context.newPage();
     await other.goto(new URL("demo/#tracking",site).href);
     await other.getByText("No orders yet").waitFor({timeout:50000});

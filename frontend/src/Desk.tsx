@@ -94,10 +94,14 @@ export function Desk({integrated=false}:{integrated?:boolean}) {
         if(!response.ok) throw new ApiError(response.status,"LOCAL",value.error);
         result=value;
       }
+      // A slow poll can finish after a tab switch or booking action. Only the
+      // newest response belongs to the desk the user is looking at now.
       if(version!==serial.current) return;
       online(true);
       setOrders(result);
       if(action==="list" && !baker && result.some(o=>o.id===key.current)){
+        // The server may have saved the order even if its reply was lost.
+        // Reopen the matching request before allocating the next submission ID.
         const recovered=key.current;
         tabStore.removeItem("pending-request");
         key.current=crypto.randomUUID();

@@ -35,6 +35,8 @@ export async function requestJson<T>(
   passcode: string,
   init: RequestInit = {},
 ): Promise<{ status: number; data: T }> {
+  // Resolve every practice request before building an API URL or auth headers.
+  // A worker failure must surface in the demo, never retry against the live kitchen.
   if (import.meta.env.MODE === "guest") {
     const {practiceRequest} = await import("./guestClient");
     const {status,data} = await practiceRequest(path,init.body);

@@ -13,6 +13,8 @@ for (const file of ["bakeslot/__init__.py", "bakeslot/models.py", "bakeslot/sche
                     "bakeslot/batches.py", "bakeslot/parser.py", "winter.py"]) {
   modules[file] = readFileSync("../backend/" + file, "utf8");
 }
+// Winter Lab imports this module by name. Substitute the in-memory adapter so
+// "Import kitchen bookings" can only return orders from this worker.
 modules["bakeslot/schedule_handler.py"] = readFileSync("demo/schedule_handler.py","utf8");
 modules["kitchen.py"] = readFileSync("demo/kitchen.py","utf8");
 const source = JSON.stringify(modules);

@@ -6,6 +6,8 @@ let worker: Worker | undefined;
 let loading:Promise<void> | undefined;
 
 export function startDemo(){
+  // Share startup across concurrent views. A second worker would create a
+  // separate kitchen, so the baker could miss the customer's order.
   if (!loading) loading = new Promise<void>((resolve,reject)=>{
     worker = new Worker("/demo/worker.js");
     const timer = window.setTimeout(fail,60000);
